@@ -1,0 +1,2602 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CartaQR Perú — Demo Interactiva para Pruebas</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    :root {
+      --background: #FAF7F2;
+      --foreground: #1B1714;
+      --card: #FFFFFF;
+      --border: #E7E0D6;
+      --primary: #0F5C5C;
+      --primary-foreground: #FFFFFF;
+      --muted-foreground: #6B625A;
+      --secondary: #F1ECE4;
+      --link: #0F5C5C;
+    }
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    }
+    .tabular { font-variant-numeric: tabular-nums; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .phone-frame {
+      max-width: 410px;
+      margin: 0 auto;
+      border-radius: 28px;
+      overflow: hidden;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.22);
+    }
+    .dish-thumb-svg {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-0">
+  <div id="app" class="min-h-screen flex flex-col"></div>
+
+  <script>
+    const STORE_KEY = 'cartaqr_interactive_demo_v5';
+    const PROFILE_KEY = 'cartaqr_demo_customer_v1';
+
+    function makeFoodArt(bg1, bg2, accent, emoji, label) {
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 320">
+        <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${bg1}"/><stop offset="100%" stop-color="${bg2}"/></linearGradient></defs>
+        <rect width="320" height="320" fill="url(#g)"/>
+        <circle cx="160" cy="145" r="88" fill="${accent}" fill-opacity="0.22"/>
+        <circle cx="160" cy="145" r="66" fill="#ffffff" fill-opacity="0.14"/>
+        <text x="160" y="168" font-size="78" text-anchor="middle">${emoji}</text>
+        <text x="160" y="274" font-size="18" font-family="system-ui, sans-serif" font-weight="700" fill="#ffffff" fill-opacity="0.92" text-anchor="middle">${label}</text>
+      </svg>`;
+      return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    }
+
+    function addDays(baseIso, days) {
+      const d = new Date(baseIso + 'T12:00:00Z');
+      d.setUTCDate(d.getUTCDate() + days);
+      return d.toISOString().slice(0, 10);
+    }
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const yesterdayDate = addDays(todayStr, -1);
+    const prevMonthDate = addDays(todayStr, -33);
+    const in25Days = addDays(todayStr, 25);
+    const in3Days = addDays(todayStr, 3);
+
+    function getSubInfo(r) {
+      const paidUntil = r.subscription_paid_until || addDays(todayStr, 30);
+      const diffMs = new Date(paidUntil + 'T12:00:00Z').getTime() - new Date(todayStr + 'T12:00:00Z').getTime();
+      const days = Math.round(diffMs / 86400000);
+      const status = days < 0 ? 'expired' : days <= 5 ? 'expiring_soon' : 'active';
+      const autoPaused = Boolean(r.auto_pause_unpaid !== false && status === 'expired');
+      return { days, status, autoPaused, paidUntil, fee: Number(r.monthly_fee ?? 60) };
+    }
+
+    function getBillingConfig() {
+      const b = state.db.platform_billing || {};
+      return {
+        plan_1m_price: Number(b.plan_1m_price ?? 60),
+        plan_3m_price: Number(b.plan_3m_price ?? 160),
+        plan_12m_price: Number(b.plan_12m_price ?? 580),
+        yape_number: b.yape_number || '999 888 777',
+        plin_number: b.plin_number || '999 888 777',
+        wallet_holder: b.wallet_holder || 'CartaQR Perú S.A.C.',
+        support_whatsapp: b.support_whatsapp || '51999888777',
+      };
+    }
+
+    function getPlanPrice(months, restFee) {
+      const b = getBillingConfig();
+      if (months === 12) return b.plan_12m_price;
+      if (months === 3) return b.plan_3m_price;
+      return Number(restFee ?? b.plan_1m_price);
+    }
+
+    function formatMonthLabel(ym) {
+      const parts = String(ym || '').split('-');
+      const names = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+      const idx = Number(parts[1]) - 1;
+      return parts[0] && idx >= 0 && idx <= 11 ? `${names[idx]} ${parts[0]}` : ym;
+    }
+
+    const INITIAL_STATE = {
+      superadmin: { email: 'superadmin@cartaqr.pe', password: 'admin123' },
+      platform_billing: {
+        plan_1m_price: 60,
+        plan_3m_price: 160,
+        plan_12m_price: 580,
+        yape_number: '999 888 777',
+        plin_number: '999 888 777',
+        wallet_holder: 'CartaQR Perú S.A.C.',
+        support_whatsapp: '51999888777',
+      },
+      restaurants: [
+        {
+          id: 'rest_puerto',
+          slug: 'puerto-limeno',
+          custom_domain: 'puertolimeno.pe',
+          name: 'Puerto Limeño',
+          tagline: 'Cevichería & Cocina Marina de Autor',
+          description: 'Pesca fresca del día trabajada al momento con limón de Piura, ají limo seleccionado y recetas costeras clásicas de Miraflores.',
+          primary_color: '#0F5C5C',
+          currency_symbol: 'S/',
+          phone_country_code: '51',
+          whatsapp_orders: '987654321',
+          whatsapp_reservations: '987654321',
+          greeting_message: '¡Hola Puerto Limeño! Quisiera realizar el siguiente pedido desde su carta web:',
+          address: 'Av. La Mar 745, Miraflores',
+          district: 'Miraflores, Lima',
+          address_reference: 'A dos cuadras del Mercado de Santa Cruz',
+          maps_link: 'https://maps.google.com/?q=Av.+La+Mar+745,+Miraflores,+Lima',
+          waze_link: 'https://waze.com/ul?q=Av.%20La%20Mar%20745%20Miraflores%20Lima',
+          instagram_url: 'https://instagram.com/puertolimeno.pe',
+          facebook_url: 'https://facebook.com/puertolimeno.pe',
+          tiktok_url: 'https://tiktok.com/@puertolimeno.pe',
+          delivery_note: 'Delivery en Miraflores, San Isidro, Barranco y Surquillo. Envío y pago (Yape, Plin, efectivo o POS) se coordinan por WhatsApp.',
+          hours_text: 'Lun a Mié: 11:30 – 18:00 · Jue a Sáb: 11:30 – 22:30 · Dom: 11:00 – 19:00',
+          enable_delivery: true, enable_pickup: true, enable_dine_in: true, is_active: true,
+          monthly_fee: 60, subscription_started_at: addDays(todayStr, -35), subscription_paid_until: in25Days, auto_pause_unpaid: true,
+          admin_email: 'admin@puertolimeno.pe', admin_password: 'puerto123',
+          cover: './images/cover-puerto-limeno.jpg',
+          categories: [
+            { id: 'c_p1', name: 'Ceviches y Fríos' },
+            { id: 'c_p2', name: 'Arroces y Calientes' },
+            { id: 'c_p3', name: 'Postres y Bebidas' },
+          ],
+          dishes: [
+            { id: 'd_p1', category_id: 'c_p1', name: 'Ceviche Clásico de Pesca del Día', description: 'Corvina fresca en leche de tigre clásica, cebolla roja crocante, camote glaseado, choclo y cancha chulpi.', price: 42.0, is_available: true, is_featured: true, image_url: './images/dish-ceviche.jpg' },
+            { id: 'd_p2', category_id: 'c_p1', name: 'Causa Limeña de Pollo y Palta', description: 'Papa amarilla prensada al ají amarillo y limón, rellena de pollo cremoso, palta fuerte y aceituna botija.', price: 28.0, is_available: true, is_featured: true, image_url: './images/dish-causa.jpg' },
+            { id: 'd_p3', category_id: 'c_p2', name: 'Arroz con Mariscos Norteño', description: 'Arroz meloso al coral de camarón con langostinos, calamares tiernos, choros y salsa criolla.', price: 46.0, is_available: true, is_featured: true, image_url: './images/dish-arroz-mariscos.jpg' },
+            { id: 'd_p4', category_id: 'c_p2', name: 'Lomo Saltado de la Casa', description: 'Lomo fino flambeado al wok con cebolla, tomate, ají amarillo, papas amarillas y arroz con choclo.', price: 48.0, is_available: true, is_featured: false, image_url: './images/dish-lomo-saltado.jpg' },
+            { id: 'd_p5', category_id: 'c_p3', name: 'Jarra de Chicha Morada (1 L)', description: 'Maíz morado hervido con piña, manzana, canela, clavo y limón recién exprimido.', price: 22.0, is_available: true, is_featured: false, image_url: './images/dish-chicha-morada.jpg' },
+            { id: 'd_p6', category_id: 'c_p3', name: 'Suspiro a la Limeña', description: 'Manjar blanco artesanal de olla con merengue italiano al oporto y canela.', price: 20.0, is_available: true, is_featured: false, image_url: './images/dish-suspiro.jpg' },
+          ],
+          orders: [
+            { id: 'ord_p1', date: todayStr, time: '13:15', order_type: 'delivery', customer_name: 'Andrea Quispe Rojas', address: 'Av. Pardo 520, Dpto 401, Miraflores', payment_method: 'Yape / Plin', items_summary: '2x Ceviche Clásico, 1x Jarra Chicha Morada', estimated_total: 106.0 },
+            { id: 'ord_p2', date: todayStr, time: '14:05', order_type: 'dine_in', customer_name: 'Mesa 4', address: '', payment_method: 'En mesa', items_summary: '1x Arroz con Mariscos, 1x Causa Limeña', estimated_total: 74.0 },
+            { id: 'ord_p3', date: yesterdayDate, time: '13:40', order_type: 'pickup', customer_name: 'Jorge Salazar', address: '', payment_method: 'Tarjeta / POS', items_summary: '1x Lomo Saltado, 1x Suspiro a la Limeña', estimated_total: 68.0 },
+          ],
+          subscription_payments: [
+            { id: 'pay_p2', created_at: addDays(todayStr, -5), months: 1, period_start: addDays(todayStr, -5), period_end: in25Days, amount: 60, method: 'Yape', reference: 'YAPE-882410' },
+            { id: 'pay_p1', created_at: prevMonthDate, months: 1, period_start: prevMonthDate, period_end: addDays(todayStr, -5), amount: 60, method: 'Plin', reference: 'PLIN-501122' },
+          ],
+        },
+        {
+          id: 'rest_brasa',
+          slug: 'brasa-andina',
+          custom_domain: '',
+          name: 'Brasa Andina',
+          tagline: 'Pollos a la Brasa, Parrillas & Criollos al Carbón',
+          description: 'Pollo macerado 24 horas en especias peruanas al carbón de algarrobo, anticuchos carretilleros y saltados al wok.',
+          primary_color: '#9E2A1B',
+          currency_symbol: 'S/',
+          phone_country_code: '51',
+          whatsapp_orders: '912345678',
+          whatsapp_reservations: '912345678',
+          greeting_message: '¡Hola Brasa Andina! Quisiera hacer este pedido desde su carta digital:',
+          address: 'Av. Primavera 1420, Santiago de Surco',
+          district: 'Surco, Lima',
+          address_reference: 'Frente al parque Las Casuarinas',
+          maps_link: 'https://maps.google.com/?q=Av.+Primavera+1420,+Surco,+Lima',
+          waze_link: 'https://waze.com/ul?q=Av.%20Primavera%201420%20Surco%20Lima',
+          instagram_url: 'https://instagram.com/brasaandina.pe',
+          facebook_url: 'https://facebook.com/brasaandina.pe',
+          tiktok_url: '',
+          delivery_note: 'Delivery en Surco, San Borja y La Molina. Aceptamos Yape, Plin, efectivo y POS contra entrega.',
+          hours_text: 'Lun a Jue: 12:00 – 22:30 · Vie a Sáb: 12:00 – 23:30 · Dom: 12:00 – 22:00',
+          enable_delivery: true, enable_pickup: true, enable_dine_in: true, is_active: true,
+          monthly_fee: 60, subscription_started_at: addDays(todayStr, -27), subscription_paid_until: in3Days, auto_pause_unpaid: true,
+          admin_email: 'admin@brasaandina.pe', admin_password: 'brasa123',
+          cover: './images/cover-brasa-andina.jpg',
+          categories: [
+            { id: 'c_b1', name: 'A la Brasa' },
+            { id: 'c_b2', name: 'Parrillas y Saltados' },
+            { id: 'c_b3', name: 'Bebidas' },
+          ],
+          dishes: [
+            { id: 'd_b1', category_id: 'c_b1', name: '1/4 Pollo a la Brasa Clásico', description: 'Cuarto de pollo al carbón con papas artesanales, ensalada fresca y ají pollero de la casa.', price: 26.0, is_available: true, is_featured: true, image_url: './images/dish-pollo-brasa.jpg' },
+            { id: 'd_b2', category_id: 'c_b1', name: 'Pollo Entero Familiar + Chicha 1L', description: 'Pollo entero al carbón, papas familiares, ensalada clásica, cremas y jarra de chicha morada.', price: 84.0, is_available: true, is_featured: true, image_url: './images/dish-pollo-brasa.jpg' },
+            { id: 'd_b3', category_id: 'c_b2', name: 'Anticuchos de Corazón al Carbón', description: 'Dos palitos de corazón macerados en ají panca con papa dorada, choclo a la parrilla y rocoto.', price: 32.0, is_available: true, is_featured: true, image_url: './images/dish-anticuchos.jpg' },
+            { id: 'd_b4', category_id: 'c_b3', name: 'Jarra de Chicha Morada (1 L)', description: 'Receta casera bien helada con manzana y limón.', price: 20.0, is_available: true, is_featured: false, image_url: './images/dish-chicha-morada.jpg' },
+          ],
+          orders: [
+            { id: 'ord_b1', date: todayStr, time: '19:20', order_type: 'delivery', customer_name: 'Diego Torres', address: 'Av. Caminos del Inca 910, Surco', payment_method: 'Yape / Plin', items_summary: '1x Pollo Entero Familiar + Chicha 1L, 1x Anticuchos', estimated_total: 116.0 },
+          ],
+          subscription_payments: [
+            { id: 'pay_b1', created_at: prevMonthDate, months: 3, period_start: prevMonthDate, period_end: in3Days, amount: 160, method: 'Plin', reference: 'PLIN-301920' },
+          ],
+        },
+        {
+          id: 'rest_cafe',
+          slug: 'cafe-barranco',
+          custom_domain: '',
+          name: 'Café Barranco',
+          tagline: 'Café de Especialidad, Brunch & Pastelería Artesanal',
+          description: 'Granos seleccionados de Cajamarca y Cusco, brunch todo el día y repostería casera en el corazón bohemio de Barranco.',
+          primary_color: '#6B4226',
+          currency_symbol: 'S/',
+          phone_country_code: '51',
+          whatsapp_orders: '955444333',
+          whatsapp_reservations: '955444333',
+          greeting_message: '¡Hola Café Barranco! Quisiera pedir desde su carta web:',
+          address: 'Jr. Domeyer 210, Barranco',
+          district: 'Barranco, Lima',
+          address_reference: 'A media cuadra del Puente de los Suspiros',
+          maps_link: 'https://maps.google.com/?q=Jr.+Domeyer+210,+Barranco,+Lima',
+          waze_link: 'https://waze.com/ul?q=Jr.%20Domeyer%20210%20Barranco',
+          instagram_url: 'https://instagram.com/cafebarranco.pe',
+          facebook_url: '',
+          tiktok_url: 'https://tiktok.com/@cafebarranco.pe',
+          delivery_note: 'Delivery en Barranco y Miraflores. Pagos por Yape, Plin o tarjeta.',
+          hours_text: 'Lun a Dom: 08:00 – 21:00',
+          enable_delivery: true, enable_pickup: true, enable_dine_in: true, is_active: true,
+          monthly_fee: 60, subscription_started_at: addDays(todayStr, -10), subscription_paid_until: addDays(todayStr, 355), auto_pause_unpaid: true,
+          admin_email: 'admin@cafebarranco.pe', admin_password: 'cafe123',
+          cover: makeFoodArt('#3B2314', '#7C4D2B', '#FDE68A', '☕', 'CAFÉ BARRANCO · LIMA'),
+          categories: [
+            { id: 'c_c1', name: 'Cafés de Especialidad' },
+            { id: 'c_c2', name: 'Brunch y Sandwiches' },
+          ],
+          dishes: [
+            { id: 'd_c1', category_id: 'c_c1', name: 'Flat White de Cajamarca', description: 'Doble espresso de tueste medio con leche vaporizada sedosa.', price: 14.0, is_available: true, is_featured: true, image_url: makeFoodArt('#451A03', '#78350F', '#FDE68A', '☕', 'FLAT WHITE') },
+            { id: 'd_c2', category_id: 'c_c2', name: 'Avocado Toast en Masa Madre', description: 'Pan campesino artesanal, palta hass machacada, huevo pochado y semillas.', price: 29.0, is_available: true, is_featured: true, image_url: makeFoodArt('#14532D', '#15803D', '#FEF08A', '🥑', 'AVOCADO TOAST') },
+          ],
+          orders: [],
+          subscription_payments: [
+            { id: 'pay_c1', created_at: addDays(todayStr, -10), months: 12, period_start: addDays(todayStr, -10), period_end: addDays(todayStr, 355), amount: 580, method: 'Yape', reference: 'YAPE-774102' },
+          ],
+        }
+      ]
+    };
+
+    function getPublicHost(r) {
+      return r.custom_domain ? r.custom_domain : `${r.slug}.cartaqr.pe`;
+    }
+
+    function loadData() {
+      try { const raw = localStorage.getItem(STORE_KEY); if (raw) return JSON.parse(raw); } catch (e) {}
+      return JSON.parse(JSON.stringify(INITIAL_STATE));
+    }
+    function saveData() { try { localStorage.setItem(STORE_KEY, JSON.stringify(state.db)); } catch (e) {} }
+    function loadProfile() { try { return JSON.parse(localStorage.getItem(PROFILE_KEY) || '{}'); } catch (e) { return {}; } }
+
+    const savedProfile = loadProfile();
+    const CONTACT_TOPICS = [
+      'Consulta sobre la carta o alérgenos',
+      'Eventos, cumpleaños o grupos',
+      'Zonas y costo de delivery',
+      'Estado de un pedido realizado',
+      'Otro motivo',
+    ];
+
+    const state = {
+      db: loadData(),
+      viewMode: 'store', // 'store' | 'panel' | 'control'
+      deviceMode: 'mobile',
+      activeRestaurantId: 'rest_puerto',
+      storeTab: 'inicio',
+      selectedCategory: 'all',
+      search: '',
+      tableQR: '',
+      cart: [],
+      checkoutOpen: false,
+      showWaPreview: true,
+      checkoutMode: 'delivery',
+      checkoutForm: {
+        fullName: savedProfile.fullName || '', phone: savedProfile.phone || '',
+        address: savedProfile.address || '', reference: savedProfile.reference || '',
+        paymentMethod: 'Yape / Plin', cashAmount: '', pickupTime: 'En 30 minutos', tableNumber: '', generalNotes: '',
+      },
+      checkoutErrors: {},
+      lastWaUrl: '',
+      reservationForm: { fullName: '', phone: '', date: todayStr, time: '13:30', guests: '4', notes: '' },
+      lastReservationUrl: '',
+      contactForm: { topic: CONTACT_TOPICS[0], name: '', message: '' },
+      lastContactUrl: '',
+      authSession: null,
+      loginForm: { email: '', password: '', error: '' },
+      adminTab: 'dishes',
+      ownerPlanMonths: 1,
+      ownerPayMethod: 'Yape',
+      ownerPayRef: '',
+      orderDateFilter: '',
+      qrTableNum: '5',
+      newDishOpen: false,
+      editingDishId: null,
+      dishDraft: { name: '', category_id: '', price: '', description: '', image_url: '', is_available: true, is_featured: false },
+      uploadInfo: '',
+      // Super-Admin tabs, compact list & detail management
+      superTab: 'restaurants', // 'restaurants' | 'revenue' | 'plans'
+      selectedTenantId: null,
+      tenantSearch: '',
+      tenantStatusFilter: 'all',
+      revMonthFilter: '',
+      revMethodFilter: '',
+      saQuickPay: { months: 1, method: 'Yape', amount: '60', reference: '' },
+      plansDraft: null,
+      newTenantOpen: false,
+      tenantDraft: { name: '', slug: '', custom_domain: '', primary_color: '#1E40AF', whatsapp_orders: '999888777', district: 'San Isidro, Lima', admin_email: '', admin_password: '', monthly_fee: '60' },
+      editTenantId: null,
+      editTenantDraft: { name: '', custom_domain: '', district: '', primary_color: '#0F5C5C', cover: '', is_active: true, admin_email: '', new_password: '', monthly_fee: '60', subscription_paid_until: '', auto_pause_unpaid: true },
+      bannerUploadInfo: '',
+      toast: '',
+    };
+
+    function showToast(msg) {
+      state.toast = msg; render();
+      setTimeout(() => { if (state.toast === msg) { state.toast = ''; render(); } }, 2800);
+    }
+
+    function getRest(id = state.activeRestaurantId) {
+      return state.db.restaurants.find(r => r.id === id) || state.db.restaurants[0];
+    }
+
+    function money(n, sym = 'S/') { return `${sym} ${Number(n || 0).toFixed(2)}`; }
+    function esc(s) {
+      return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
+    function compressFile(file, maxDim, callback) {
+      const origKb = Math.round(file.size / 1024);
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          let w = img.width, h = img.height;
+          if (w > maxDim || h > maxDim) {
+            if (w >= h) { h = Math.round(h * maxDim / w); w = maxDim; }
+            else { w = Math.round(w * maxDim / h); h = maxDim; }
+          }
+          const c = document.createElement('canvas'); c.width = w; c.height = h;
+          c.getContext('2d').drawImage(img, 0, 0, w, h);
+          let dataUrl = c.toDataURL('image/webp', 0.82);
+          if (!dataUrl.startsWith('data:image/webp')) dataUrl = c.toDataURL('image/jpeg', 0.82);
+          const compKb = Math.max(1, Math.round((dataUrl.split(',')[1].length * 3) / 4 / 1024));
+          callback({ dataUrl, origKb, compKb });
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function getCartItems(rest) {
+      return state.cart.map(ci => ({ ...ci, dish: rest.dishes.find(d => d.id === ci.dishId) })).filter(ci => ci.dish);
+    }
+
+    function buildWhatsAppMessage(rest) {
+      const items = getCartItems(rest);
+      const subtotal = items.reduce((s, i) => s + i.dish.price * i.qty, 0);
+      const f = state.checkoutForm;
+      const m = state.checkoutMode;
+      const lines = [rest.greeting_message || `¡Hola ${rest.name}! Quisiera hacer el siguiente pedido:`, ''];
+      if (m === 'delivery') {
+        lines.push('🛵 *Modalidad:* Delivery');
+        lines.push(`👤 *Nombres completos:* ${f.fullName || '(pendiente)'}`);
+        if (f.phone) lines.push(`📱 *Teléfono:* ${f.phone}`);
+        lines.push(`📍 *Dirección:* ${f.address || '(pendiente)'}`);
+        if (f.reference) lines.push(`🗺️ *Referencia:* ${f.reference}`);
+        const cashExtra = f.paymentMethod === 'Efectivo' && f.cashAmount ? ` (pago con ${rest.currency_symbol} ${f.cashAmount})` : '';
+        lines.push(`💳 *Pago preferido:* ${f.paymentMethod}${cashExtra}`);
+      } else if (m === 'pickup') {
+        lines.push('🛍️ *Modalidad:* Recojo en local');
+        lines.push(`👤 *Nombres completos:* ${f.fullName || '(pendiente)'}`);
+        if (f.pickupTime) lines.push(`🕒 *Hora estimada:* ${f.pickupTime}`);
+        lines.push(`💳 *Pago preferido:* ${f.paymentMethod}`);
+      } else {
+        lines.push(`🍽️ *Modalidad:* Pedido en Mesa ${f.tableNumber || '?'}`);
+        if (f.fullName) lines.push(`👤 *Nombre:* ${f.fullName}`);
+      }
+      lines.push('', '📋 *Detalle del pedido:*');
+      items.forEach(i => {
+        lines.push(`• ${i.qty}x ${i.dish.name} — ${money(i.dish.price * i.qty, rest.currency_symbol)}`);
+        if (i.note) lines.push(`  _(Nota: ${i.note})_`);
+      });
+      lines.push('', `💰 *Total estimado:* ${money(subtotal, rest.currency_symbol)}`);
+      if (f.generalNotes) lines.push(`📝 *Observación:* ${f.generalNotes}`);
+      lines.push(m === 'delivery' ? '_(Envío y pago a coordinar por este chat)_' : '_(Quedo atento a la confirmación)_');
+      return lines.join('\n');
+    }
+
+    function makeVisualQrSvg(urlText) {
+      let hash = 2166136261;
+      for (let i = 0; i < urlText.length; i++) { hash ^= urlText.charCodeAt(i); hash = Math.imul(hash, 16777619); }
+      const n = 21; let rects = '';
+      const isFinder = (r, c) => (r < 7 && c < 7) || (r < 7 && c >= n - 7) || (r >= n - 7 && c < 7);
+      const drawFinder = (ox, oy) => {
+        rects += `<rect x="${ox}" y="${oy}" width="7" height="7" fill="#111"/><rect x="${ox + 1}" y="${oy + 1}" width="5" height="5" fill="#fff"/><rect x="${ox + 2}" y="${oy + 2}" width="3" height="3" fill="#111"/>`;
+      };
+      drawFinder(0, 0); drawFinder(n - 7, 0); drawFinder(0, n - 7);
+      for (let r = 0; r < n; r++) {
+        for (let c = 0; c < n; c++) {
+          if (isFinder(r, c)) continue;
+          if ((r === 7 && (c < 8 || c >= n - 8)) || (c === 7 && (r < 8 || r >= n - 8))) continue;
+          const seed = Math.imul(hash ^ (r * 31 + c * 17), 2654435761) >>> 0;
+          if ((seed & 3) === 0 || (seed & 7) === 3) rects += `<rect x="${c}" y="${r}" width="1" height="1" fill="#111"/>`;
+        }
+      }
+      return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -2 ${n + 4} ${n + 4}" class="w-44 h-44 bg-white rounded-xl border border-stone-200">${rects}</svg>`;
+    }
+
+    // =========================================================================
+    // ACTIONS
+    // =========================================================================
+    window.setDevice = (m) => { state.deviceMode = m; render(); };
+    window.setView = (v) => { state.viewMode = v; state.checkoutOpen = false; state.loginForm.error = ''; render(); };
+    window.selectRestaurant = (id, mesa = '') => {
+      state.activeRestaurantId = id; state.cart = []; state.selectedCategory = 'all'; state.search = '';
+      state.tableQR = mesa; state.storeTab = mesa ? 'carta' : 'inicio'; state.viewMode = 'store';
+      if (mesa) { state.checkoutMode = 'dine_in'; state.checkoutForm.tableNumber = mesa; }
+      else { const rest = getRest(); state.checkoutMode = rest.enable_delivery ? 'delivery' : rest.enable_pickup ? 'pickup' : 'dine_in'; }
+      render();
+    };
+    window.setStoreTab = (t) => { state.storeTab = t; render(); };
+    window.setCategory = (c) => { state.selectedCategory = c; render(); };
+    window.setSearch = (val) => { state.search = val; render(); };
+    window.addQty = (dishId, delta) => {
+      const idx = state.cart.findIndex(c => c.dishId === dishId);
+      if (idx === -1 && delta > 0) state.cart.push({ dishId, qty: delta, note: '' });
+      else if (idx !== -1) { state.cart[idx].qty += delta; if (state.cart[idx].qty <= 0) state.cart.splice(idx, 1); }
+      render();
+    };
+    window.promptDishNote = (dishId) => {
+      const item = state.cart.find(c => c.dishId === dishId);
+      const val = prompt('Indicación especial para este plato (ej. sin cebolla):', item?.note || '');
+      if (val === null) return;
+      if (!item) state.cart.push({ dishId, qty: 1, note: val.trim() }); else item.note = val.trim();
+      render();
+    };
+    window.openCheckout = () => {
+      const rest = getRest();
+      if (state.tableQR && rest.enable_dine_in) { state.checkoutMode = 'dine_in'; state.checkoutForm.tableNumber = state.tableQR; }
+      else if ((state.checkoutMode === 'delivery' && !rest.enable_delivery) || (state.checkoutMode === 'pickup' && !rest.enable_pickup) || (state.checkoutMode === 'dine_in' && !rest.enable_dine_in)) {
+        state.checkoutMode = rest.enable_delivery ? 'delivery' : rest.enable_pickup ? 'pickup' : 'dine_in';
+      }
+      state.checkoutOpen = true; state.lastWaUrl = ''; state.checkoutErrors = {}; render();
+    };
+    window.closeCheckout = () => { state.checkoutOpen = false; render(); };
+    window.clearCart = () => { state.cart = []; state.checkoutOpen = false; render(); };
+    window.setCheckoutMode = (m) => { state.checkoutMode = m; state.checkoutErrors = {}; render(); };
+    window.updateCheckoutField = (k, v) => {
+      state.checkoutForm[k] = v; if (state.checkoutErrors[k]) delete state.checkoutErrors[k];
+      const box = document.getElementById('wa-preview-live'); if (box) box.textContent = buildWhatsAppMessage(getRest());
+    };
+    window.toggleWaPreview = () => { state.showWaPreview = !state.showWaPreview; render(); };
+    window.submitWhatsAppOrder = () => {
+      const rest = getRest(); const f = state.checkoutForm; const errs = {};
+      if (state.checkoutMode === 'delivery') {
+        if (!f.fullName.trim()) errs.fullName = 'Ingresa tus nombres completos.';
+        if (!f.address.trim()) errs.address = 'Ingresa tu dirección exacta de entrega.';
+      } else if (state.checkoutMode === 'pickup') { if (!f.fullName.trim()) errs.fullName = 'Ingresa tus nombres completos.'; }
+      else if (state.checkoutMode === 'dine_in') { if (!f.tableNumber.trim()) errs.tableNumber = 'Indica tu número de mesa.'; }
+      if (Object.keys(errs).length > 0) { state.checkoutErrors = errs; render(); return; }
+      try { localStorage.setItem(PROFILE_KEY, JSON.stringify({ fullName: f.fullName.trim(), phone: f.phone.trim(), address: f.address.trim(), reference: f.reference.trim() })); } catch (e) {}
+
+      const items = getCartItems(rest);
+      const subtotal = items.reduce((s, i) => s + i.dish.price * i.qty, 0);
+      const now = new Date();
+      rest.orders = rest.orders || [];
+      rest.orders.unshift({
+        id: 'ord_' + Date.now(), date: now.toISOString().slice(0, 10), time: now.toTimeString().slice(0, 5),
+        order_type: state.checkoutMode,
+        customer_name: state.checkoutMode === 'dine_in' ? `Mesa ${f.tableNumber}` : f.fullName.trim(),
+        address: state.checkoutMode === 'delivery' ? f.address.trim() : '',
+        payment_method: state.checkoutMode === 'dine_in' ? 'En mesa' : f.paymentMethod,
+        items_summary: items.map(i => `${i.qty}x ${i.dish.name}`).join(', '),
+        estimated_total: subtotal,
+      });
+      saveData();
+      const url = `https://wa.me/${rest.phone_country_code}${rest.whatsapp_orders.replace(/\D/g, '')}?text=${encodeURIComponent(buildWhatsAppMessage(rest))}`;
+      state.lastWaUrl = url; showToast('Pedido registrado y listo para WhatsApp');
+      window.open(url, '_blank', 'noopener,noreferrer'); render();
+    };
+
+    window.updateResField = (k, v) => { state.reservationForm[k] = v; };
+    window.submitReservation = (e) => {
+      e.preventDefault(); const rest = getRest(); const r = state.reservationForm;
+      if (!r.fullName.trim() || !r.phone.trim()) return showToast('Completa nombre y teléfono');
+      const text = [`¡Hola ${rest.name}! 👋`, 'Quisiera solicitar una *reserva de mesa*:', '', `👤 *Nombre:* ${r.fullName}`, `📱 *Teléfono:* ${r.phone}`, `📅 *Fecha:* ${r.date}`, `🕒 *Hora:* ${r.time}`, `👥 *Personas:* ${r.guests}`, r.notes ? `📝 *Comentario:* ${r.notes}` : '', '', 'Quedo atento a su confirmación.'].filter(Boolean).join('\n');
+      state.lastReservationUrl = `https://wa.me/${rest.phone_country_code}${(rest.whatsapp_reservations || rest.whatsapp_orders).replace(/\D/g, '')}?text=${encodeURIComponent(text)}`;
+      window.open(state.lastReservationUrl, '_blank', 'noopener,noreferrer'); showToast('Reserva lista en WhatsApp'); render();
+    };
+
+    window.setContactTopic = (t) => { state.contactForm.topic = t; render(); };
+    window.updateContactField = (k, v) => { state.contactForm[k] = v; };
+    window.submitContactWa = (e) => {
+      e.preventDefault(); const rest = getRest(); const c = state.contactForm;
+      const lines = [`¡Hola ${rest.name}! 👋`, `Tengo una consulta puntual (*${c.topic}*):`];
+      if (c.name.trim()) lines.push(`👤 *Nombre:* ${c.name.trim()}`);
+      lines.push('', c.message.trim() || 'Quisiera recibir más información, por favor.');
+      state.lastContactUrl = `https://wa.me/${rest.phone_country_code}${rest.whatsapp_orders.replace(/\D/g, '')}?text=${encodeURIComponent(lines.join('\n'))}`;
+      window.open(state.lastContactUrl, '_blank', 'noopener,noreferrer'); showToast('Consulta lista en WhatsApp'); render();
+    };
+
+    // AUTH
+    window.updateLoginField = (k, v) => { state.loginForm[k] = v; state.loginForm.error = ''; };
+    window.quickFillLogin = (em, pw) => { state.loginForm = { email: em, password: pw, error: '' }; render(); };
+    window.submitLogin = (e) => {
+      e.preventDefault();
+      const em = state.loginForm.email.trim().toLowerCase(); const pw = state.loginForm.password;
+      if (em === state.db.superadmin.email && pw === state.db.superadmin.password) {
+        state.authSession = { role: 'superadmin', email: em, restaurantId: null };
+        state.loginForm.error = ''; showToast('Sesión iniciada como Super-Admin'); render(); return;
+      }
+      const matchRest = state.db.restaurants.find(r => r.admin_email.toLowerCase() === em && r.admin_password === pw);
+      if (matchRest) {
+        state.authSession = { role: 'restaurant_admin', email: em, restaurantId: matchRest.id };
+        state.activeRestaurantId = matchRest.id; state.viewMode = 'panel';
+        state.loginForm.error = ''; showToast(`Bienvenido al panel de ${matchRest.name}`); render(); return;
+      }
+      state.loginForm.error = 'Correo o contraseña incorrectos. Acceso denegado.'; render();
+    };
+    window.logoutAdmin = () => { state.authSession = null; state.loginForm = { email: '', password: '', error: '' }; showToast('Sesión cerrada'); render(); };
+
+    // SELF-SERVICE PASSWORD RECOVERY BY EMAIL
+    state.recovery = { mode: 'none', email: '', code: '', generatedCode: '', newPassword: '', error: '', info: '' };
+    window.openRecovery = () => {
+      state.recovery = { mode: 'request', email: state.loginForm.email || '', code: '', generatedCode: '', newPassword: '', error: '', info: '' };
+      render();
+    };
+    window.closeRecovery = () => { state.recovery.mode = 'none'; state.recovery.error = ''; render(); };
+    window.updateRecovery = (k, v) => { state.recovery[k] = v; state.recovery.error = ''; };
+    window.requestResetCode = (e) => {
+      e.preventDefault();
+      const em = state.recovery.email.trim().toLowerCase();
+      const exists = em === state.db.superadmin.email || state.db.restaurants.some(r => r.admin_email.toLowerCase() === em);
+      if (!exists) {
+        state.recovery.error = 'No encontramos una cuenta con ese correo. Si perdiste tu correo, pídele al Super-Admin que lo restablezca.';
+        render(); return;
+      }
+      const code = String(Math.floor(100000 + Math.random() * 900000));
+      state.recovery.generatedCode = code;
+      state.recovery.mode = 'verify';
+      state.recovery.info = `Código enviado a ${em} (válido por 15 min). En este simulador tu código es: ${code}`;
+      render();
+    };
+    window.confirmPasswordReset = (e) => {
+      e.preventDefault();
+      if (state.recovery.code.trim() !== state.recovery.generatedCode) {
+        state.recovery.error = 'Código incorrecto. Verifica los 6 dígitos recibidos.';
+        render(); return;
+      }
+      const np = state.recovery.newPassword.trim();
+      if (np.length < 6) {
+        state.recovery.error = 'La nueva contraseña debe tener al menos 6 caracteres.';
+        render(); return;
+      }
+      const em = state.recovery.email.trim().toLowerCase();
+      if (em === state.db.superadmin.email) {
+        state.db.superadmin.password = np;
+      } else {
+        const rest = state.db.restaurants.find(r => r.admin_email.toLowerCase() === em);
+        if (rest) rest.admin_password = np;
+      }
+      saveData();
+      state.loginForm = { email: em, password: '', error: '' };
+      state.recovery = { mode: 'none', email: '', code: '', generatedCode: '', newPassword: '', error: '', info: 'Contraseña actualizada correctamente. Inicia sesión con tu nueva clave.' };
+      showToast('Contraseña restablecida con éxito');
+      render();
+    };
+
+    // ADMIN
+    function getAdminRest() {
+      if (state.authSession?.role === 'restaurant_admin') return getRest(state.authSession.restaurantId);
+      return getRest(state.activeRestaurantId);
+    }
+    window.setAdminTab = (t) => { state.adminTab = t; render(); };
+    window.setOrderDateFilter = (d) => { state.orderDateFilter = d; render(); };
+    window.exportOrdersCsv = () => {
+      const rest = getAdminRest();
+      const list = (rest.orders || []).filter(o => !state.orderDateFilter || o.date === state.orderDateFilter);
+      const csv = [['Fecha', 'Hora', 'Modalidad', 'Cliente', 'Direccion', 'Pago', 'Detalle', 'Total'], ...list.map(o => [o.date, o.time, o.order_type, o.customer_name, o.address || '', o.payment_method || '', o.items_summary, o.estimated_total.toFixed(2)])].map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+      const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
+      const a = document.createElement('a'); a.href = url; a.download = `historial-${rest.slug}-${state.orderDateFilter || 'todos'}.csv`; a.click(); URL.revokeObjectURL(url);
+      showToast('CSV descargado');
+    };
+    window.toggleDishAvail = (dishId) => { const d = getAdminRest().dishes.find(x => x.id === dishId); if (d) { d.is_available = !d.is_available; saveData(); showToast(d.is_available ? 'Disponible' : 'Agotado'); } };
+    window.quickEditPrice = (dishId) => {
+      const rest = getAdminRest(); const d = rest.dishes.find(x => x.id === dishId); if (!d) return;
+      const val = prompt(`Nuevo precio (${rest.currency_symbol}) para "${d.name}":`, String(d.price));
+      if (val === null) return; const num = Number(val); if (Number.isNaN(num) || num < 0) return showToast('Precio inválido');
+      d.price = num; saveData(); showToast('Precio actualizado');
+    };
+    window.deleteDish = (dishId) => { const rest = getAdminRest(); rest.dishes = rest.dishes.filter(x => x.id !== dishId); saveData(); showToast('Plato eliminado'); };
+    window.openNewDish = (dishId = null) => {
+      const rest = getAdminRest();
+      if (dishId) { const d = rest.dishes.find(x => x.id === dishId); state.editingDishId = dishId; state.dishDraft = { ...d, price: String(d.price) }; }
+      else { state.editingDishId = null; state.dishDraft = { name: '', category_id: rest.categories[0]?.id || '', price: '', description: '', image_url: '', is_available: true, is_featured: false }; }
+      state.uploadInfo = ''; state.newDishOpen = true; render();
+    };
+    window.closeNewDish = () => { state.newDishOpen = false; render(); };
+    window.updateDishDraft = (k, v) => { state.dishDraft[k] = v; };
+    window.handlePhotoFile = (input) => {
+      const file = input.files && input.files[0]; if (!file) return;
+      compressFile(file, 640, ({ dataUrl, origKb, compKb }) => {
+        state.dishDraft.image_url = dataUrl;
+        state.uploadInfo = `Comprimida: ${origKb} KB → ${compKb} KB (WebP)`;
+        render();
+      });
+    };
+    window.handleAdminCoverFile = (input) => {
+      const file = input.files && input.files[0]; if (!file) return;
+      compressFile(file, 1100, ({ dataUrl, origKb, compKb }) => {
+        const rest = getAdminRest();
+        rest.cover = dataUrl;
+        saveData();
+        showToast(`Foto del local actualizada (${origKb} KB → ${compKb} KB WebP)`);
+      });
+    };
+    window.saveDishDraft = (e) => {
+      e.preventDefault(); const rest = getAdminRest(); const d = state.dishDraft; const priceNum = Number(d.price);
+      if (!d.name.trim() || Number.isNaN(priceNum)) return showToast('Completa nombre y precio');
+      const imgFinal = d.image_url || makeFoodArt(rest.primary_color, '#1C1917', '#FDE68A', '🍽️', d.name.slice(0, 14).toUpperCase());
+      if (state.editingDishId) { const idx = rest.dishes.findIndex(x => x.id === state.editingDishId); if (idx !== -1) rest.dishes[idx] = { ...rest.dishes[idx], ...d, price: priceNum, image_url: imgFinal }; showToast('Plato actualizado'); }
+      else { rest.dishes.unshift({ id: 'd_' + Date.now(), category_id: d.category_id || rest.categories[0].id, name: d.name.trim(), description: d.description.trim(), price: priceNum, image_url: imgFinal, is_available: true, is_featured: Boolean(d.is_featured) }); showToast('Plato publicado'); }
+      state.newDishOpen = false; saveData(); render();
+    };
+    window.toggleModeSetting = (key) => { const rest = getAdminRest(); rest[key] = !rest[key]; saveData(); showToast('Modalidad actualizada'); };
+    window.updateRestSetting = (key, val) => { const rest = getAdminRest(); rest[key] = val; saveData(); };
+    window.setQrTable = (val) => { state.qrTableNum = val; render(); };
+
+    // SUBSCRIPTIONS & AUTO-PAUSE ACTIONS (1m / 3m / 1y + Yape / Plin / Tarjeta)
+    window.setOwnerPlanMonths = (m) => { state.ownerPlanMonths = m; render(); };
+    window.setOwnerPayMethod = (meth) => { state.ownerPayMethod = meth; render(); };
+    window.setOwnerPayRef = (val) => { state.ownerPayRef = val; };
+
+    window.paySubscriptionDemo = (restId, months = 1, method = 'Yape', customAmount = null, customRef = '') => {
+      const r = state.db.restaurants.find(x => x.id === restId); if (!r) return;
+      const curUntil = r.subscription_paid_until || todayStr;
+      const start = curUntil >= todayStr ? curUntil : todayStr;
+      const daysToAdd = months === 12 ? 365 : months * 30;
+      const end = addDays(start, daysToAdd);
+      const amount = customAmount !== null && !Number.isNaN(Number(customAmount))
+        ? Number(customAmount)
+        : getPlanPrice(months, r.monthly_fee);
+      r.subscription_paid_until = end;
+      r.is_active = true;
+      r.subscription_payments = r.subscription_payments || [];
+      r.subscription_payments.unshift({
+        id: 'pay_' + Date.now(),
+        created_at: todayStr,
+        months,
+        period_start: start,
+        period_end: end,
+        amount,
+        method,
+        reference: (customRef && customRef.trim()) || (method.toUpperCase().slice(0, 4) + '-' + String(Date.now()).slice(-6)),
+      });
+      state.ownerPayRef = '';
+      if (state.selectedTenantId === restId && state.editTenantDraft) {
+        state.editTenantDraft.subscription_paid_until = end;
+        state.editTenantDraft.is_active = true;
+      }
+      saveData();
+      showToast(`Pago ${method} de S/ ${amount.toFixed(2)} registrado · Vigente hasta ${end}`);
+    };
+    window.expireSubscriptionDemo = (restId) => {
+      const r = state.db.restaurants.find(x => x.id === restId); if (!r) return;
+      r.subscription_paid_until = addDays(todayStr, -2);
+      r.auto_pause_unpaid = true;
+      if (state.selectedTenantId === restId && state.editTenantDraft) {
+        state.editTenantDraft.subscription_paid_until = r.subscription_paid_until;
+      }
+      saveData();
+      showToast(`"${r.name}" venció hace 2 días → Auto-pausado al público`);
+    };
+
+    // SUPER-ADMIN: TABS, COMPACT LIST -> DETAIL, REVENUE, OFFERS & YAPE/PLIN
+    window.setSuperTab = (tab) => {
+      state.superTab = tab;
+      if (tab === 'restaurants') state.selectedTenantId = null;
+      if (tab === 'plans') {
+        const b = getBillingConfig();
+        state.plansDraft = {
+          plan_1m_price: String(b.plan_1m_price),
+          plan_3m_price: String(b.plan_3m_price),
+          plan_12m_price: String(b.plan_12m_price),
+          yape_number: b.yape_number,
+          plin_number: b.plin_number,
+          wallet_holder: b.wallet_holder,
+          support_whatsapp: b.support_whatsapp,
+        };
+      }
+      render();
+    };
+    window.setTenantSearch = (v) => { state.tenantSearch = v; render(); };
+    window.setTenantStatusFilter = (v) => { state.tenantStatusFilter = v; render(); };
+    window.setRevMonthFilter = (v) => { state.revMonthFilter = v; render(); };
+    window.setRevMethodFilter = (v) => { state.revMethodFilter = v; render(); };
+
+    window.selectTenantDetail = (id) => {
+      const r = state.db.restaurants.find(x => x.id === id); if (!r) return;
+      state.selectedTenantId = id;
+      state.editTenantId = id;
+      state.editTenantDraft = {
+        name: r.name, custom_domain: r.custom_domain || '', district: r.district || '',
+        primary_color: r.primary_color, cover: r.cover, is_active: r.is_active,
+        admin_email: r.admin_email || '', new_password: '',
+        monthly_fee: String(r.monthly_fee ?? getBillingConfig().plan_1m_price),
+        subscription_paid_until: r.subscription_paid_until || addDays(todayStr, 30),
+        auto_pause_unpaid: r.auto_pause_unpaid !== false,
+      };
+      state.saQuickPay = {
+        months: 1,
+        method: 'Yape',
+        amount: String(getPlanPrice(1, r.monthly_fee)),
+        reference: '',
+      };
+      state.bannerUploadInfo = '';
+      render();
+    };
+    window.backToTenantList = () => { state.selectedTenantId = null; state.editTenantId = null; render(); };
+    window.setSaQuickPayPlan = (months) => {
+      const r = state.db.restaurants.find(x => x.id === state.selectedTenantId);
+      state.saQuickPay.months = months;
+      state.saQuickPay.amount = String(getPlanPrice(months, r ? r.monthly_fee : 60));
+      render();
+    };
+    window.updateSaQuickPay = (k, v) => { state.saQuickPay[k] = v; };
+    window.submitSaQuickPay = (e) => {
+      e.preventDefault();
+      if (!state.selectedTenantId) return;
+      window.paySubscriptionDemo(
+        state.selectedTenantId,
+        Number(state.saQuickPay.months) || 1,
+        state.saQuickPay.method || 'Yape',
+        Number(state.saQuickPay.amount),
+        state.saQuickPay.reference || ''
+      );
+      state.saQuickPay.reference = '';
+      render();
+    };
+    window.updatePlansDraft = (k, v) => { if (state.plansDraft) state.plansDraft[k] = v; };
+    window.savePlansConfig = (e) => {
+      e.preventDefault();
+      if (!state.plansDraft) return;
+      const d = state.plansDraft;
+      state.db.platform_billing = {
+        plan_1m_price: Math.max(0, Number(d.plan_1m_price) || 60),
+        plan_3m_price: Math.max(0, Number(d.plan_3m_price) || 160),
+        plan_12m_price: Math.max(0, Number(d.plan_12m_price) || 580),
+        yape_number: (d.yape_number || '').trim() || '999 888 777',
+        plin_number: (d.plin_number || '').trim() || '999 888 777',
+        wallet_holder: (d.wallet_holder || '').trim() || 'CartaQR Perú S.A.C.',
+        support_whatsapp: (d.support_whatsapp || '').replace(/\D/g, '') || '51999888777',
+      };
+      saveData();
+      showToast('Ofertas (1m / 3m / 1 año) y datos Yape/Plin guardados');
+      render();
+    };
+    window.exportRevenueCsvDemo = () => {
+      const all = [];
+      state.db.restaurants.forEach(r => {
+        (r.subscription_payments || []).forEach(p => {
+          all.push({ ...p, restaurant_name: r.name, created_at: p.created_at || p.period_start || todayStr });
+        });
+      });
+      const filtered = all.filter(p => {
+        if (state.revMonthFilter && !String(p.created_at).startsWith(state.revMonthFilter)) return false;
+        if (state.revMethodFilter) {
+          const m = String(p.method || '').toLowerCase();
+          if (state.revMethodFilter === 'yape' && !m.includes('yape')) return false;
+          if (state.revMethodFilter === 'plin' && !m.includes('plin')) return false;
+          if (state.revMethodFilter === 'card' && !m.includes('tarjeta') && !m.includes('mercado')) return false;
+        }
+        return true;
+      });
+      if (!filtered.length) return showToast('No hay pagos para exportar');
+      const rows = [['Fecha', 'Restaurante', 'Plan', 'Metodo', 'Referencia', 'Monto'].join(',')];
+      filtered.forEach(p => rows.push([
+        p.created_at, `"${p.restaurant_name}"`, p.months === 12 ? '1 Año' : p.months === 3 ? '3 Meses' : '1 Mes',
+        `"${p.method}"`, `"${p.reference || ''}"`, Number(p.amount).toFixed(2)
+      ].join(',')));
+      const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = url; a.download = `ingresos-cartaqr-${state.revMonthFilter || 'todos'}.csv`; a.click();
+      URL.revokeObjectURL(url);
+      showToast('Reporte CSV de ingresos descargado');
+    };
+
+    window.toggleTenantActive = (id) => {
+      const r = state.db.restaurants.find(x => x.id === id); if (!r) return;
+      r.is_active = !r.is_active;
+      if (state.selectedTenantId === id && state.editTenantDraft) state.editTenantDraft.is_active = r.is_active;
+      saveData();
+      showToast(r.is_active ? `"${r.name}" activado nuevamente` : `"${r.name}" pausado (oculto al público)`);
+    };
+    window.openEditTenant = (id) => { window.selectTenantDetail(id); };
+    window.closeEditTenant = () => { state.editTenantId = null; render(); };
+    window.updateEditTenantDraft = (k, v) => { state.editTenantDraft[k] = v; };
+    window.handleSuperBannerFile = (input) => {
+      const file = input.files && input.files[0]; if (!file) return;
+      compressFile(file, 1100, ({ dataUrl, origKb, compKb }) => {
+        state.editTenantDraft.cover = dataUrl;
+        state.bannerUploadInfo = `Banner optimizado: ${origKb} KB → ${compKb} KB (WebP)`;
+        render();
+      });
+    };
+    window.saveEditTenant = (e) => {
+      e.preventDefault();
+      const targetId = state.selectedTenantId || state.editTenantId;
+      const r = state.db.restaurants.find(x => x.id === targetId); if (!r) return;
+      const d = state.editTenantDraft;
+      r.name = d.name.trim() || r.name;
+      r.custom_domain = d.custom_domain.trim();
+      r.district = d.district.trim();
+      r.primary_color = d.primary_color;
+      r.cover = d.cover;
+      r.is_active = Boolean(d.is_active);
+      r.monthly_fee = Math.max(0, Number(d.monthly_fee) || 60);
+      r.subscription_paid_until = d.subscription_paid_until || r.subscription_paid_until;
+      r.auto_pause_unpaid = Boolean(d.auto_pause_unpaid);
+      if (d.admin_email && d.admin_email.trim()) r.admin_email = d.admin_email.trim().toLowerCase();
+      if (d.new_password.trim().length >= 6) r.admin_password = d.new_password.trim();
+      d.new_password = '';
+      saveData(); showToast(`"${r.name}" y suscripción actualizados`); render();
+    };
+    window.deleteTenant = (id) => {
+      if (state.db.restaurants.length <= 1) return showToast('Debe quedar al menos 1 restaurante en la demo');
+      const r = state.db.restaurants.find(x => x.id === id); if (!r) return;
+      if (!confirm(`¿Eliminar permanentemente "${r.name}" y toda su carta?\n\nSi solo deseas ocultarlo temporalmente, usa el botón Pausar.`)) return;
+      state.db.restaurants = state.db.restaurants.filter(x => x.id !== id);
+      if (state.activeRestaurantId === id) state.activeRestaurantId = state.db.restaurants[0].id;
+      if (state.selectedTenantId === id) state.selectedTenantId = null;
+      saveData(); showToast(`Restaurante "${r.name}" eliminado`); render();
+    };
+    window.openNewTenant = () => {
+      state.tenantDraft.monthly_fee = String(getBillingConfig().plan_1m_price);
+      state.newTenantOpen = true;
+      render();
+    };
+    window.closeNewTenant = () => { state.newTenantOpen = false; render(); };
+    window.updateTenantDraft = (k, v) => { state.tenantDraft[k] = v; };
+    window.createTenant = (e) => {
+      e.preventDefault(); const t = state.tenantDraft; if (!t.name.trim()) return showToast('Ingresa nombre');
+      const slug = (t.slug || t.name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+      const id = 'rest_' + Date.now();
+      const fee = Number(t.monthly_fee) > 0 ? Number(t.monthly_fee) : getBillingConfig().plan_1m_price;
+      const paidUntil = addDays(todayStr, 30);
+      state.db.restaurants.push({
+        id, slug, custom_domain: (t.custom_domain || '').trim(), name: t.name.trim(),
+        tagline: 'Cocina Peruana & Pedidos por WhatsApp', description: 'Nuevo restaurante registrado desde Control Maestro.',
+        primary_color: t.primary_color || '#1E40AF', currency_symbol: 'S/', phone_country_code: '51',
+        whatsapp_orders: t.whatsapp_orders || '999888777', whatsapp_reservations: t.whatsapp_orders || '999888777',
+        greeting_message: `¡Hola ${t.name.trim()}! Quisiera realizar el siguiente pedido:`,
+        address: 'Dirección por configurar', district: t.district || 'Lima, Perú', address_reference: '',
+        maps_link: 'https://maps.google.com/?q=Lima,+Peru', waze_link: 'https://waze.com/ul?q=Lima%20Peru',
+        instagram_url: '', facebook_url: '', tiktok_url: '', delivery_note: 'Delivery y pago coordinados por WhatsApp.',
+        hours_text: 'Lun a Dom: 12:00 – 22:00', enable_delivery: true, enable_pickup: true, enable_dine_in: true, is_active: true,
+        monthly_fee: fee, subscription_started_at: todayStr, subscription_paid_until: paidUntil, auto_pause_unpaid: true,
+        admin_email: t.admin_email || `admin@${slug}.pe`, admin_password: t.admin_password || 'clave123',
+        cover: makeFoodArt(t.primary_color || '#1E40AF', '#111827', '#FDE68A', '🍽️', t.name.slice(0, 18).toUpperCase()),
+        categories: [{ id: 'c_' + id + '_1', name: 'Especialidades' }, { id: 'c_' + id + '_2', name: 'Bebidas' }],
+        dishes: [{ id: 'd_' + id + '_1', category_id: 'c_' + id + '_1', name: 'Plato Especial de la Casa', description: 'Editable desde el panel.', price: 35.0, is_available: true, is_featured: true, image_url: makeFoodArt(t.primary_color || '#1E40AF', '#1F2937', '#FDE68A', '🍲', 'ESPECIAL') }],
+        orders: [],
+        subscription_payments: [{ id: 'pay_' + Date.now(), created_at: todayStr, months: 1, period_start: todayStr, period_end: paidUntil, amount: fee, method: 'Yape', reference: 'INI-001' }],
+      });
+      state.newTenantOpen = false; state.activeRestaurantId = id; saveData(); showToast(`Restaurante "${t.name}" creado (S/ ${fee}/mes)`); render();
+    };
+    // SELF-SERVICE SIGNUP (/suscribirse), COMMERCIAL LANDING, GOOGLE OIDC & PENDING PAYMENT APPROVAL
+    state.signupWizardOpen = false;
+    state.landingDemoKey = 'rest_puerto';
+    state.signupStep = 1;
+    state.signupDraft = {
+      name: '', slug: '', custom_domain: '', district: 'Miraflores, Lima', address: '',
+      whatsapp_orders: '', primary_color: '#0F5C5C', cover: '',
+      admin_email: '', admin_password: '', google_connected: false,
+      plan_months: 1, payment_method: 'Yape', payment_reference: '',
+    };
+    state.signupResult = null;
+    state.signupError = '';
+    state.signupCoverInfo = '';
+    state.googleModalOpen = false;
+    state.googleModalContext = 'signup'; // 'signup' | 'login'
+    state.googleCustomEmail = '';
+
+    window.openSignupWizard = (planMonths = null) => {
+      if (planMonths) state.signupDraft.plan_months = planMonths;
+      state.signupWizardOpen = true;
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      render();
+    };
+    window.closeSignupWizard = () => {
+      state.signupWizardOpen = false;
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      render();
+    };
+    window.setLandingDemoKey = (restId) => { state.landingDemoKey = restId; render(); };
+
+    window.openGooglePicker = (ctx = 'signup') => {
+      state.googleModalContext = ctx;
+      state.googleModalOpen = true;
+      state.googleCustomEmail = '';
+      render();
+    };
+    window.closeGooglePicker = () => { state.googleModalOpen = false; render(); };
+    window.updateGoogleCustomEmail = (v) => { state.googleCustomEmail = v; };
+    window.pickGoogleAccount = (rawEmail) => {
+      const email = String(rawEmail || '').trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return showToast('Ingresa un correo Google válido');
+      state.googleModalOpen = false;
+
+      // Check if existing Super-Admin or restaurant owner
+      if (email === state.db.superadmin.email.toLowerCase()) {
+        state.authSession = { role: 'superadmin', email };
+        state.viewMode = 'control';
+        showToast(`Sesión iniciada con Google (${email})`);
+        return render();
+      }
+      const existing = state.db.restaurants.find(r => (r.admin_email || '').toLowerCase() === email);
+      if (existing) {
+        existing.google_linked = true;
+        saveData();
+        state.authSession = { role: 'restaurant_admin', restaurantId: existing.id, email };
+        state.activeRestaurantId = existing.id;
+        state.viewMode = 'panel';
+        showToast(`¡Bienvenido de vuelta con Google! (${existing.name})`);
+        return render();
+      }
+
+      // Brand-new Google account -> pre-fill /suscribirse and open wizard directly!
+      state.signupResult = null;
+      state.signupWizardOpen = true;
+      state.signupStep = 1;
+      state.signupError = '';
+      state.signupDraft.admin_email = email;
+      state.signupDraft.admin_password = '';
+      state.signupDraft.google_connected = true;
+      state.viewMode = 'signup';
+      showToast(`Google conectado (${email}) · Completa los datos de tu local`);
+      render();
+    };
+    window.disconnectGoogleSignup = () => {
+      state.signupDraft.google_connected = false;
+      state.signupDraft.admin_email = '';
+      state.signupDraft.admin_password = '';
+      render();
+    };
+
+    window.updateSignupDraft = (k, v) => {
+      state.signupDraft[k] = v;
+      if (k === 'name') {
+        state.signupDraft.slug = String(v || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+      }
+    };
+    window.setSignupPlan = (m) => { state.signupDraft.plan_months = m; render(); };
+    window.setSignupPayMethod = (meth) => { state.signupDraft.payment_method = meth; render(); };
+    window.setSignupStep = (step) => {
+      state.signupError = '';
+      if (step > 1 && state.signupStep === 1) {
+        const d = state.signupDraft;
+        if (!d.name.trim()) { state.signupError = 'Ingresa el nombre de tu restaurante'; return render(); }
+        if (d.slug.trim().length < 3) { state.signupError = 'El subdominio debe tener al menos 3 caracteres'; return render(); }
+        if (d.whatsapp_orders.replace(/\D/g, '').length < 9) { state.signupError = 'Ingresa un WhatsApp válido (9 dígitos)'; return render(); }
+        if (!d.google_connected) {
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(d.admin_email.trim())) { state.signupError = 'Ingresa un correo válido'; return render(); }
+          if (d.admin_password.length < 8) { state.signupError = 'Por seguridad OWASP ASVS, usa mínimo 8 caracteres en tu contraseña'; return render(); }
+        }
+      }
+      state.signupStep = step;
+      render();
+    };
+    window.handleSignupCoverFile = (input) => {
+      const file = input.files && input.files[0]; if (!file) return;
+      compressFile(file, 1100, ({ dataUrl, origKb, compKb }) => {
+        state.signupDraft.cover = dataUrl;
+        state.signupCoverInfo = `Banner optimizado: ${origKb} KB → ${compKb} KB (WebP)`;
+        render();
+      });
+    };
+    window.submitSelfSignup = (e) => {
+      e.preventDefault();
+      state.signupError = '';
+      const d = state.signupDraft;
+      const isWallet = d.payment_method === 'Yape' || d.payment_method === 'Plin';
+      if (isWallet && d.payment_reference.trim().length < 4) {
+        state.signupError = `Ingresa tu N° de operación ${d.payment_method} (mín. 4 dígitos)`;
+        return render();
+      }
+      const slug = d.slug.trim().toLowerCase();
+      if (state.db.restaurants.some(r => r.slug === slug)) {
+        state.signupError = 'Ese subdominio ya está registrado. Elige otro.';
+        state.signupStep = 1;
+        return render();
+      }
+      const pb = getBillingConfig();
+      const months = Number(d.plan_months) || 1;
+      const amount = getPlanPrice(months, pb.plan_1m_price);
+      const daysToAdd = months === 12 ? 365 : months * 30;
+      const instantActive = !isWallet;
+      const id = 'rest_' + Date.now();
+      const paidUntil = instantActive ? addDays(todayStr, daysToAdd) : addDays(todayStr, -1);
+      const payStatus = instantActive ? 'paid' : 'pending_verification';
+      const newRest = {
+        id, slug, custom_domain: d.custom_domain.trim(), name: d.name.trim(),
+        tagline: 'Carta Digital QR & Delivery por WhatsApp',
+        description: 'Restaurante registrado de forma autónoma desde /suscribirse.',
+        primary_color: d.primary_color || '#0F5C5C', currency_symbol: 'S/', phone_country_code: '51',
+        whatsapp_orders: d.whatsapp_orders.replace(/\D/g, ''), whatsapp_reservations: d.whatsapp_orders.replace(/\D/g, ''),
+        greeting_message: `¡Hola ${d.name.trim()}! Quisiera hacer el siguiente pedido:`,
+        address: d.address.trim() || 'Dirección por configurar', district: d.district.trim() || 'Lima, Perú',
+        address_reference: '', maps_link: 'https://maps.google.com/?q=Lima,+Peru', waze_link: 'https://waze.com/ul?q=Lima',
+        instagram_url: '', facebook_url: '', tiktok_url: '',
+        delivery_note: 'Delivery y pago (Yape, Plin, efectivo o POS) coordinados por WhatsApp.',
+        hours_text: 'Lun a Dom: 12:00 – 22:00', enable_delivery: true, enable_pickup: true, enable_dine_in: true,
+        is_active: instantActive, monthly_fee: pb.plan_1m_price,
+        subscription_started_at: todayStr, subscription_paid_until: paidUntil, auto_pause_unpaid: true,
+        admin_email: d.admin_email.trim().toLowerCase(),
+        admin_password: d.google_connected ? 'GoogleOAuth#' + Date.now() : d.admin_password,
+        google_linked: Boolean(d.google_connected),
+        cover: d.cover || makeFoodArt(d.primary_color || '#0F5C5C', '#111827', '#FDE68A', '🍽️', d.name.slice(0, 18).toUpperCase()),
+        categories: [{ id: 'c_' + id + '_1', name: 'Entradas' }, { id: 'c_' + id + '_2', name: 'Platos de Fondo' }, { id: 'c_' + id + '_3', name: 'Bebidas' }],
+        dishes: [{ id: 'd_' + id + '_1', category_id: 'c_' + id + '_2', name: 'Plato Estrella de la Casa', description: 'Edita este plato o agrega tu carta desde tu panel.', price: 32.0, is_available: true, is_featured: true, image_url: makeFoodArt(d.primary_color || '#0F5C5C', '#1F2937', '#FDE68A', '🍲', 'PLATO ESTRELLA') }],
+        orders: [],
+        subscription_payments: [{
+          id: 'pay_' + Date.now(), created_at: todayStr, months,
+          period_start: todayStr, period_end: addDays(todayStr, daysToAdd),
+          amount, method: d.payment_method, reference: d.payment_reference.trim() || 'MP-' + String(Date.now()).slice(-6),
+          status: payStatus,
+        }],
+      };
+      state.db.restaurants.push(newRest);
+      state.activeRestaurantId = id;
+      state.authSession = { role: 'restaurant_admin', restaurantId: id, email: newRest.admin_email };
+      state.signupResult = {
+        id, name: newRest.name, host: getPublicHost(newRest), activated: instantActive,
+        amount, months, method: d.payment_method, periodEnd: addDays(todayStr, daysToAdd),
+        googleLinked: Boolean(d.google_connected), email: newRest.admin_email,
+      };
+      saveData();
+      showToast(instantActive ? '¡Restaurante activado automáticamente!' : 'Registro completado · Pago Yape/Plin en verificación');
+      render();
+    };
+    window.resetSignupWizard = () => {
+      state.signupStep = 1; state.signupResult = null; state.signupError = ''; state.signupCoverInfo = '';
+      state.signupDraft = { name: '', slug: '', custom_domain: '', district: 'Miraflores, Lima', address: '', whatsapp_orders: '', primary_color: '#0F5C5C', cover: '', admin_email: '', admin_password: '', google_connected: false, plan_months: 1, payment_method: 'Yape', payment_reference: '' };
+      render();
+    };
+    window.approvePendingPaymentDemo = (restId, payId) => {
+      const r = state.db.restaurants.find(x => x.id === restId); if (!r) return;
+      const p = (r.subscription_payments || []).find(x => x.id === payId); if (!p) return;
+      const days = p.months === 12 ? 365 : (p.months || 1) * 30;
+      const start = r.subscription_paid_until >= todayStr ? r.subscription_paid_until : todayStr;
+      const end = addDays(start, days);
+      p.status = 'paid'; p.period_start = start; p.period_end = end;
+      r.subscription_paid_until = end; r.is_active = true;
+      saveData();
+      showToast(`Pago aprobado · "${r.name}" activado hasta ${end}`);
+      render();
+    };
+    window.rejectPendingPaymentDemo = (restId, payId) => {
+      const r = state.db.restaurants.find(x => x.id === restId); if (!r) return;
+      const p = (r.subscription_payments || []).find(x => x.id === payId); if (!p) return;
+      p.status = 'rejected';
+      saveData();
+      showToast(`Pago de "${r.name}" marcado como rechazado`);
+      render();
+    };
+
+    window.resetDemoData = () => { localStorage.removeItem(STORE_KEY); state.db = JSON.parse(JSON.stringify(INITIAL_STATE)); state.activeRestaurantId = 'rest_puerto'; state.selectedTenantId = null; state.cart = []; showToast('Datos restaurados'); };
+
+    // =========================================================================
+    // RENDERERS
+    // =========================================================================
+    function renderTopToolbar() {
+      const rest = getRest();
+      const currentSimulatedUrl =
+        state.viewMode === 'store'
+          ? `https://${getPublicHost(rest)}${state.tableQR ? '?mesa=' + state.tableQR : ''}`
+          : state.viewMode === 'signup'
+          ? 'https://cartaqr.pe/suscribirse'
+          : state.viewMode === 'panel'
+          ? 'https://gestion.cartaqr.pe/panel'
+          : 'https://gestion.cartaqr.pe/control-maestro';
+
+      return `
+        <div class="sticky top-0 z-50 bg-[var(--card)] border-b border-[var(--border)] px-3 py-2 space-y-2">
+          <div class="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="text-xs font-bold uppercase tracking-wider text-[var(--muted-foreground)] mr-1">Simulador:</span>
+              ${state.db.restaurants.map(r => {
+                const s = getSubInfo(r);
+                const paused = !r.is_active || s.autoPaused;
+                return `
+                <button onclick="selectRestaurant('${r.id}')"
+                  class="px-2.5 py-1 rounded-full text-xs font-semibold border cursor-pointer ${
+                    state.activeRestaurantId === r.id && state.viewMode === 'store'
+                      ? 'text-white border-transparent'
+                      : 'bg-[var(--background)] text-[var(--foreground)] border-[var(--border)]'
+                  }"
+                  style="${state.activeRestaurantId === r.id && state.viewMode === 'store' ? `background:${r.primary_color}` : ''}">
+                  ${paused ? '⏸ ' : ''}${esc(r.name)}
+                </button>
+              `;
+              }).join('')}
+              <button onclick="selectRestaurant('${rest.id}', '5')" class="px-2.5 py-1 rounded-full text-xs font-semibold border border-[var(--border)] bg-[var(--background)] cursor-pointer">📷 QR Mesa 5</button>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-1.5">
+              <div class="inline-flex flex-wrap rounded-lg border border-[var(--border)] p-0.5 bg-[var(--background)]">
+                <button onclick="setView('store')" class="px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer ${state.viewMode === 'store' ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'text-[var(--muted-foreground)]'}">🌐 Web Cliente</button>
+                <button onclick="setView('signup')" class="px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer ${state.viewMode === 'signup' ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'text-[var(--muted-foreground)]'}">✨ /suscribirse</button>
+                <button onclick="setView('panel')" class="px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer ${state.viewMode === 'panel' ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'text-[var(--muted-foreground)]'}">🔒 Portal Dueños</button>
+                <button onclick="setView('control')" class="px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer ${state.viewMode === 'control' ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'text-[var(--muted-foreground)]'}">🛡️ Super-Admin</button>
+              </div>
+              ${state.viewMode === 'store' ? `
+                <div class="hidden sm:inline-flex rounded-lg border border-[var(--border)] p-0.5 bg-[var(--background)]">
+                  <button onclick="setDevice('mobile')" class="px-2 py-1 rounded-md text-xs font-semibold cursor-pointer ${state.deviceMode === 'mobile' ? 'bg-[var(--card)] text-[var(--foreground)]' : 'text-[var(--muted-foreground)]'}">📱 Celular</button>
+                  <button onclick="setDevice('desktop')" class="px-2 py-1 rounded-md text-xs font-semibold cursor-pointer ${state.deviceMode === 'desktop' ? 'bg-[var(--card)] text-[var(--foreground)]' : 'text-[var(--muted-foreground)]'}">💻 Web</button>
+                </div>
+              ` : ''}
+            </div>
+          </div>
+
+          <!-- Simulated Address Bar showing completely separated links -->
+          <div class="max-w-5xl mx-auto flex items-center justify-between gap-2 px-3 py-1 rounded-lg bg-[var(--background)] border border-[var(--border)] text-xs">
+            <span class="truncate font-mono text-[var(--muted-foreground)]">🔒 ${esc(currentSimulatedUrl)}</span>
+            <span class="text-xs font-semibold text-[var(--muted-foreground)] shrink-0">
+              ${state.viewMode === 'store' ? 'Dominio público (sin enlaces de admin)' : state.viewMode === 'signup' ? 'Link público de auto-suscripción' : 'Dominio privado de gestión'}
+            </span>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderLoginScreen(requireSuperAdmin = false) {
+      const rec = state.recovery;
+      return `
+        <div class="max-w-md mx-auto w-full p-5 mt-4">
+          <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-6 space-y-4 shadow-lg">
+            ${rec.mode === 'none' ? `
+              <div class="text-center">
+                <div class="text-3xl mb-1">${requireSuperAdmin ? '🛡️' : '🔒'}</div>
+                <h1 class="text-xl font-bold">${requireSuperAdmin ? 'Control Maestro (Super-Admin)' : 'Portal Privado de Dueños'}</h1>
+                <p class="text-xs text-[var(--muted-foreground)] mt-1">
+                  Enlace completamente separado de la web de tus clientes. Nadie entra sin correo y contraseña.
+                </p>
+              </div>
+
+              ${rec.info ? `<div class="p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-xs text-emerald-600 font-semibold">${esc(rec.info)}</div>` : ''}
+
+              <button type="button" onclick="openGooglePicker('login')" class="w-full py-2.5 px-3 rounded-xl font-bold text-xs bg-white text-stone-900 border border-stone-300 flex items-center justify-center gap-2 cursor-pointer shadow-sm">
+                <svg width="16" height="16" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
+                Ingresar con Google
+              </button>
+
+              <div class="flex items-center gap-2 text-[11px] text-[var(--muted-foreground)]">
+                <span class="flex-1 h-px bg-[var(--border)]"></span><span>o con correo y contraseña</span><span class="flex-1 h-px bg-[var(--border)]"></span>
+              </div>
+
+              <form onsubmit="submitLogin(event)" class="space-y-3">
+                <div><label class="block text-xs font-semibold text-[var(--muted-foreground)] mb-1">Correo electrónico</label><input type="email" value="${esc(state.loginForm.email)}" oninput="updateLoginField('email', this.value)" placeholder="admin@puertolimeno.pe" class="w-full px-3 py-2.5 rounded-xl border border-[var(--border)] bg-[var(--background)] text-sm" required /></div>
+                <div><label class="block text-xs font-semibold text-[var(--muted-foreground)] mb-1">Contraseña</label><input type="password" value="${esc(state.loginForm.password)}" oninput="updateLoginField('password', this.value)" placeholder="••••••••" class="w-full px-3 py-2.5 rounded-xl border border-[var(--border)] bg-[var(--background)] text-sm" required /></div>
+                ${state.loginForm.error ? `<div class="p-2.5 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-500 font-semibold">${esc(state.loginForm.error)}</div>` : ''}
+                <button type="submit" class="w-full py-3 rounded-xl font-bold text-sm bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer">Iniciar sesión</button>
+              </form>
+
+              <div class="text-center">
+                <button type="button" onclick="openRecovery()" class="text-xs font-semibold underline text-[var(--link)] cursor-pointer">
+                  ¿Olvidaste tu contraseña? Recupérala con tu correo
+                </button>
+              </div>
+            ` : rec.mode === 'request' ? `
+              <div>
+                <h1 class="text-lg font-bold">Recuperar contraseña por correo</h1>
+                <p class="text-xs text-[var(--muted-foreground)] mt-1">Ingresa tu correo registrado y recibirás un código temporal de 6 dígitos (válido por 15 min).</p>
+              </div>
+              <form onsubmit="requestResetCode(event)" class="space-y-3">
+                <div><label class="block text-xs font-semibold text-[var(--muted-foreground)] mb-1">Correo registrado *</label><input type="email" value="${esc(rec.email)}" oninput="updateRecovery('email', this.value)" placeholder="admin@puertolimeno.pe" class="w-full px-3 py-2.5 rounded-xl border border-[var(--border)] bg-[var(--background)] text-sm" required /></div>
+                ${rec.error ? `<div class="p-2.5 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-500 font-semibold">${esc(rec.error)}</div>` : ''}
+                <button type="submit" class="w-full py-3 rounded-xl font-bold text-sm bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer">Enviar código de recuperación</button>
+                <button type="button" onclick="closeRecovery()" class="w-full py-2 text-xs font-semibold text-[var(--muted-foreground)] cursor-pointer">← Volver al inicio de sesión</button>
+              </form>
+            ` : `
+              <div>
+                <h1 class="text-lg font-bold">Ingresa el código recibido</h1>
+                <div class="mt-2 p-3 rounded-xl bg-amber-500/15 border border-amber-500/30 text-xs text-amber-600 font-semibold">${esc(rec.info)}</div>
+              </div>
+              <form onsubmit="confirmPasswordReset(event)" class="space-y-3">
+                <div><label class="block text-xs font-semibold text-[var(--muted-foreground)] mb-1">Código de 6 dígitos *</label><input value="${esc(rec.code)}" oninput="updateRecovery('code', this.value)" placeholder="Ej. 482910" class="w-full px-3 py-2.5 rounded-xl border border-[var(--border)] bg-[var(--background)] text-sm font-mono" required /></div>
+                <div><label class="block text-xs font-semibold text-[var(--muted-foreground)] mb-1">Nueva contraseña (mín. 6 caracteres) *</label><input type="password" value="${esc(rec.newPassword)}" oninput="updateRecovery('newPassword', this.value)" placeholder="Nueva clave segura" class="w-full px-3 py-2.5 rounded-xl border border-[var(--border)] bg-[var(--background)] text-sm" required /></div>
+                ${rec.error ? `<div class="p-2.5 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-500 font-semibold">${esc(rec.error)}</div>` : ''}
+                <button type="submit" class="w-full py-3 rounded-xl font-bold text-sm bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer">Guardar nueva contraseña</button>
+                <button type="button" onclick="closeRecovery()" class="w-full py-2 text-xs font-semibold text-[var(--muted-foreground)] cursor-pointer">Cancelar</button>
+              </form>
+            `}
+
+            <div class="pt-3 border-t border-[var(--border)] space-y-1.5">
+              <div class="text-xs font-bold text-[var(--muted-foreground)]">ACCESOS DE PRUEBA (CLIC PARA RELLENAR):</div>
+              <button onclick="quickFillLogin('${esc(state.db.superadmin.email)}', '${esc(state.db.superadmin.password)}')" class="w-full text-left px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs cursor-pointer">
+                <strong>🛡️ Super-Admin:</strong> ${esc(state.db.superadmin.email)} / <code>${esc(state.db.superadmin.password)}</code>
+              </button>
+              ${state.db.restaurants.map(r => `
+                <button onclick="quickFillLogin('${esc(r.admin_email)}', '${esc(r.admin_password)}')" class="w-full text-left px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs cursor-pointer">
+                  <strong>Dueño ${esc(r.name)}:</strong> ${esc(r.admin_email)} / <code>${esc(r.admin_password)}</code>
+                </button>
+              `).join('')}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderDishCard(rest, d) {
+      const inCart = state.cart.find(c => c.dishId === d.id);
+      const qty = inCart ? inCart.qty : 0;
+      return `
+        <div class="bg-white border border-stone-200 rounded-2xl p-3 flex gap-3 items-stretch shadow-sm ${!d.is_available ? 'opacity-60' : ''}">
+          <div class="flex-1 min-w-0 flex flex-col justify-between gap-1.5">
+            <div>
+              <div class="font-bold text-sm text-stone-900 leading-snug">${esc(d.name)}</div>
+              <p class="text-xs text-stone-600 mt-0.5 line-clamp-2">${esc(d.description)}</p>
+              ${inCart?.note ? `<div class="text-xs italic text-stone-500 mt-1">Nota: ${esc(inCart.note)}</div>` : ''}
+            </div>
+            <div class="flex items-center justify-between gap-2 pt-1">
+              <span class="font-bold text-sm tabular" style="color:${rest.primary_color}">${money(d.price, rest.currency_symbol)}</span>
+              ${!d.is_available ? `<span class="text-xs font-bold text-red-700 bg-red-50 px-2 py-0.5 rounded-full">Agotado</span>` :
+                qty > 0 ? `
+                  <div class="inline-flex items-center gap-1 rounded-full p-0.5 border" style="border-color:${rest.primary_color}40; background:${rest.primary_color}14">
+                    <button onclick="addQty('${d.id}', -1)" class="w-7 h-7 rounded-full bg-white text-stone-900 font-bold text-sm border border-stone-200 cursor-pointer">−</button>
+                    <span class="w-5 text-center text-xs font-bold tabular" style="color:${rest.primary_color}">${qty}</span>
+                    <button onclick="addQty('${d.id}', 1)" class="w-7 h-7 rounded-full text-white font-bold text-sm cursor-pointer" style="background:${rest.primary_color}">+</button>
+                  </div>
+                ` : `
+                  <button onclick="addQty('${d.id}', 1)" class="px-3 py-1.5 rounded-full text-xs font-bold border-2 bg-white cursor-pointer" style="border-color:${rest.primary_color}; color:${rest.primary_color}">+ Agregar</button>
+                `
+              }
+            </div>
+          </div>
+          <div class="w-24 h-24 rounded-xl overflow-hidden shrink-0 relative bg-stone-100 cursor-pointer" onclick="${d.is_available ? `promptDishNote('${d.id}')` : ''}">
+            <img src="${d.image_url}" alt="${esc(d.name)}" class="dish-thumb-svg" />
+            ${!d.is_available ? `<div class="absolute inset-0 bg-black/60 text-white text-xs font-bold flex items-center justify-center">AGOTADO</div>` : ''}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderStorefront() {
+      const rest = getRest();
+      const sub = getSubInfo(rest);
+      const isPhone = state.deviceMode === 'mobile';
+
+      // Auto-pause if manually paused OR subscription expired!
+      if (!rest.is_active || sub.autoPaused) {
+        return `
+          <div class="p-4 flex-1 flex items-center justify-center">
+            <div class="${isPhone ? 'phone-frame w-full' : 'max-w-lg w-full rounded-2xl'} bg-[#FAF8F5] text-stone-900 border border-stone-300 p-8 text-center space-y-3 shadow-lg">
+              <div class="text-4xl">⏸️</div>
+              <h1 class="text-xl font-bold">${esc(rest.name)} — Carta pausada</h1>
+              <p class="text-xs text-stone-600 leading-relaxed">
+                Esta carta digital se encuentra temporalmente pausada. Por favor intenta nuevamente más tarde.
+              </p>
+              <div class="pt-2 text-xs text-stone-400">
+                (Nota de prueba: ${sub.autoPaused ? 'pausada automáticamente por suscripción vencida — entra al Portal Dueños para pagarla y reactivarla al instante' : 'pausada manualmente desde Super-Admin'})
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      const items = getCartItems(rest);
+      const totalCount = items.reduce((s, i) => s + i.qty, 0);
+      const subtotal = items.reduce((s, i) => s + i.dish.price * i.qty, 0);
+      const filteredDishes = rest.dishes.filter(d => {
+        if (state.selectedCategory !== 'all' && d.category_id !== state.selectedCategory) return false;
+        if (state.search.trim()) { const q = state.search.toLowerCase(); return d.name.toLowerCase().includes(q) || d.description.toLowerCase().includes(q); }
+        return true;
+      });
+
+      let tabContent = '';
+      if (state.storeTab === 'inicio') {
+        const featured = rest.dishes.filter(d => d.is_featured && d.is_available);
+        tabContent = `
+          <div class="space-y-4">
+            <div class="relative rounded-2xl overflow-hidden bg-stone-900 min-h-[215px] flex items-end shadow-md">
+              <img src="${rest.cover}" alt="${esc(rest.name)}" class="absolute inset-0 w-full h-full object-cover" />
+              <div class="absolute inset-0 bg-gradient-to-t from-black/85 via-black/40 to-black/15"></div>
+              <div class="relative z-10 p-5 text-white w-full">
+                <div class="text-xs font-semibold opacity-90 mb-1">${esc(rest.district)}</div>
+                <h1 class="text-2xl font-bold leading-tight">${esc(rest.name)}</h1>
+                <p class="text-xs text-white/90 mt-1 mb-3">${esc(rest.tagline)}</p>
+                <div class="flex flex-wrap gap-2">
+                  <button onclick="setStoreTab('carta')" class="px-4 py-2.5 rounded-xl text-xs font-bold text-white cursor-pointer shadow" style="background:${rest.primary_color}">🍽️ Ver la Carta y Pedir</button>
+                  <button onclick="setStoreTab('reservar')" class="px-4 py-2.5 rounded-xl text-xs font-bold text-white bg-white/20 border border-white/40 cursor-pointer">📅 Reservar</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-3 gap-2">
+              ${rest.enable_delivery ? `<div onclick="setStoreTab('carta')" class="bg-white border border-stone-200 rounded-xl p-2.5 text-center cursor-pointer"><div class="text-lg">🛵</div><div class="text-xs font-bold text-stone-900">Delivery</div></div>` : ''}
+              ${rest.enable_pickup ? `<div onclick="setStoreTab('carta')" class="bg-white border border-stone-200 rounded-xl p-2.5 text-center cursor-pointer"><div class="text-lg">🛍️</div><div class="text-xs font-bold text-stone-900">Recojo</div></div>` : ''}
+              ${rest.enable_dine_in ? `<div onclick="setStoreTab('carta')" class="bg-white border border-stone-200 rounded-xl p-2.5 text-center cursor-pointer"><div class="text-lg">🍽️</div><div class="text-xs font-bold text-stone-900">En Mesa</div></div>` : ''}
+            </div>
+
+            <div>
+              <div class="flex items-center justify-between mb-2">
+                <h2 class="font-bold text-base text-stone-900">Recomendados de la casa</h2>
+                <button onclick="setStoreTab('carta')" class="text-xs font-bold cursor-pointer" style="color:${rest.primary_color}">Ver todo →</button>
+              </div>
+              <div class="grid ${isPhone ? 'grid-cols-1' : 'grid-cols-1 md:grid-cols-2'} gap-2.5">${featured.map(d => renderDishCard(rest, d)).join('')}</div>
+            </div>
+          </div>
+        `;
+      } else if (state.storeTab === 'carta') {
+        tabContent = `
+          <div class="space-y-3">
+            <input type="search" value="${esc(state.search)}" oninput="setSearch(this.value)" placeholder="Buscar platos, bebidas o ingredientes..." class="w-full px-4 py-2.5 rounded-full bg-white border border-stone-300 text-sm text-stone-900 focus:outline-none" />
+            <div class="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+              <button onclick="setCategory('all')" class="px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap border cursor-pointer ${state.selectedCategory === 'all' ? 'text-white border-transparent' : 'bg-white text-stone-700 border-stone-300'}" style="${state.selectedCategory === 'all' ? `background:${rest.primary_color}` : ''}">Todos (${rest.dishes.length})</button>
+              ${rest.categories.map(c => `<button onclick="setCategory('${c.id}')" class="px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap border cursor-pointer ${state.selectedCategory === c.id ? 'text-white border-transparent' : 'bg-white text-stone-700 border-stone-300'}" style="${state.selectedCategory === c.id ? `background:${rest.primary_color}` : ''}">${esc(c.name)}</button>`).join('')}
+            </div>
+            <div class="grid ${isPhone ? 'grid-cols-1' : 'grid-cols-1 md:grid-cols-2'} gap-2.5">${filteredDishes.map(d => renderDishCard(rest, d)).join('')}</div>
+          </div>
+        `;
+      } else if (state.storeTab === 'reservar') {
+        const r = state.reservationForm;
+        tabContent = `
+          <form onsubmit="submitReservation(event)" class="bg-white border border-stone-200 rounded-2xl p-4 space-y-3">
+            <h2 class="font-bold text-lg text-stone-900">Reservar una mesa</h2>
+            <div><label class="block text-xs font-semibold text-stone-700 mb-1">Nombres completos *</label><input value="${esc(r.fullName)}" oninput="updateResField('fullName', this.value)" placeholder="Ej. Andrea Quispe" class="w-full px-3 py-2.5 rounded-xl border border-stone-300 text-sm bg-white" /></div>
+            <div><label class="block text-xs font-semibold text-stone-700 mb-1">Celular / WhatsApp *</label><input value="${esc(r.phone)}" oninput="updateResField('phone', this.value)" placeholder="Ej. 987 654 321" class="w-full px-3 py-2.5 rounded-xl border border-stone-300 text-sm bg-white" /></div>
+            <div class="grid grid-cols-2 gap-2.5">
+              <div><label class="block text-xs font-semibold text-stone-700 mb-1">Fecha</label><input type="date" value="${esc(r.date)}" oninput="updateResField('date', this.value)" class="w-full px-3 py-2.5 rounded-xl border border-stone-300 text-sm bg-white" /></div>
+              <div><label class="block text-xs font-semibold text-stone-700 mb-1">Hora</label><input type="time" value="${esc(r.time)}" oninput="updateResField('time', this.value)" class="w-full px-3 py-2.5 rounded-xl border border-stone-300 text-sm bg-white" /></div>
+            </div>
+            <button type="submit" class="w-full py-3 rounded-xl font-bold text-sm text-white bg-emerald-600 cursor-pointer">💬 Solicitar reserva por WhatsApp</button>
+          </form>
+        `;
+      } else if (state.storeTab === 'ubicacion') {
+        tabContent = `
+          <div class="space-y-3">
+            <div class="bg-white border border-stone-200 rounded-2xl p-4 space-y-3">
+              <h2 class="font-bold text-lg text-stone-900">Ubicación y horarios</h2>
+              <p class="text-sm text-stone-700">📍 ${esc(rest.address)}</p>
+              <p class="text-xs text-stone-500">🕒 ${esc(rest.hours_text)}</p>
+              <div class="grid grid-cols-2 gap-2">
+                <a href="${esc(rest.maps_link)}" target="_blank" class="py-2.5 rounded-xl text-center text-xs font-bold text-white" style="background:${rest.primary_color}">Google Maps</a>
+                <a href="${esc(rest.waze_link)}" target="_blank" class="py-2.5 rounded-xl text-center text-xs font-bold text-stone-800 bg-stone-100 border border-stone-300">Abrir Waze</a>
+              </div>
+            </div>
+          </div>
+        `;
+      } else {
+        const c = state.contactForm;
+        const hasSocials = rest.instagram_url || rest.facebook_url || rest.tiktok_url;
+        tabContent = `
+          <div class="space-y-3">
+            <form onsubmit="submitContactWa(event)" class="bg-white border border-stone-200 rounded-2xl p-4 space-y-3">
+              <div><h2 class="font-bold text-lg text-stone-900">Contacto y consultas directas</h2><p class="text-xs text-stone-600">Escríbenos directo al WhatsApp de ${esc(rest.name)} para consultas puntuales.</p></div>
+              <div class="flex flex-wrap gap-1.5">
+                ${CONTACT_TOPICS.map(t => `<button type="button" onclick="setContactTopic('${esc(t)}')" class="px-2.5 py-1.5 rounded-full text-xs font-semibold border cursor-pointer ${c.topic === t ? 'text-white border-transparent' : 'bg-stone-50 text-stone-700 border-stone-300'}" style="${c.topic === t ? `background:${rest.primary_color}` : ''}">${esc(t)}</button>`).join('')}
+              </div>
+              <input value="${esc(c.name)}" oninput="updateContactField('name', this.value)" placeholder="Tu nombre (opcional)" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm bg-white" />
+              <textarea oninput="updateContactField('message', this.value)" rows="2" placeholder="Escribe tu consulta..." class="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm bg-white">${esc(c.message)}</textarea>
+              <button type="submit" class="w-full py-3 rounded-xl font-bold text-sm text-white bg-emerald-600 cursor-pointer">💬 Enviar consulta por WhatsApp</button>
+              ${state.lastContactUrl ? `<div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900"><a href="${state.lastContactUrl}" target="_blank" class="underline font-bold">Abrir WhatsApp ahora</a></div>` : ''}
+            </form>
+            ${hasSocials ? `
+              <div class="bg-white border border-stone-200 rounded-2xl p-4 space-y-2">
+                <h3 class="font-bold text-sm text-stone-900">Redes sociales</h3>
+                <div class="flex flex-wrap gap-2">
+                  ${rest.instagram_url ? `<a href="${esc(rest.instagram_url)}" target="_blank" class="px-3.5 py-2 rounded-xl text-xs font-bold text-white" style="background:${rest.primary_color}">📸 Instagram ↗</a>` : ''}
+                  ${rest.facebook_url ? `<a href="${esc(rest.facebook_url)}" target="_blank" class="px-3.5 py-2 rounded-xl text-xs font-bold text-stone-800 bg-stone-100 border border-stone-300">📘 Facebook ↗</a>` : ''}
+                  ${rest.tiktok_url ? `<a href="${esc(rest.tiktok_url)}" target="_blank" class="px-3.5 py-2 rounded-xl text-xs font-bold text-stone-800 bg-stone-100 border border-stone-300">🎵 TikTok ↗</a>` : ''}
+                </div>
+              </div>
+            ` : ''}
+          </div>
+        `;
+      }
+
+      const checkoutSheet = state.checkoutOpen ? `
+        <div class="fixed inset-0 z-50 bg-black/55 flex items-end sm:items-center justify-center p-0 sm:p-4" onclick="closeCheckout()">
+          <div class="bg-white text-stone-900 w-full max-w-md max-h-[90vh] rounded-t-3xl sm:rounded-2xl flex flex-col overflow-hidden shadow-2xl" onclick="event.stopPropagation()">
+            <div class="px-5 py-3.5 border-b border-stone-200 flex items-center justify-between">
+              <div><h2 class="font-bold text-base">Tu pedido (${totalCount})</h2><div class="text-xs text-stone-500">Se enviará al WhatsApp de ${esc(rest.name)}</div></div>
+              <button onclick="closeCheckout()" class="w-8 h-8 rounded-full bg-stone-100 text-stone-700 font-bold cursor-pointer">✕</button>
+            </div>
+            <div class="p-4 overflow-y-auto space-y-4">
+              <div class="grid grid-cols-3 gap-2">
+                ${rest.enable_delivery ? `<button onclick="setCheckoutMode('delivery')" class="py-2 px-1 rounded-xl border-2 text-xs font-bold cursor-pointer ${state.checkoutMode === 'delivery' ? 'text-white border-transparent' : 'bg-stone-50 text-stone-700 border-stone-200'}" style="${state.checkoutMode === 'delivery' ? `background:${rest.primary_color}` : ''}">🛵 Delivery</button>` : ''}
+                ${rest.enable_pickup ? `<button onclick="setCheckoutMode('pickup')" class="py-2 px-1 rounded-xl border-2 text-xs font-bold cursor-pointer ${state.checkoutMode === 'pickup' ? 'text-white border-transparent' : 'bg-stone-50 text-stone-700 border-stone-200'}" style="${state.checkoutMode === 'pickup' ? `background:${rest.primary_color}` : ''}">🛍️ Recojo</button>` : ''}
+                ${rest.enable_dine_in ? `<button onclick="setCheckoutMode('dine_in')" class="py-2 px-1 rounded-xl border-2 text-xs font-bold cursor-pointer ${state.checkoutMode === 'dine_in' ? 'text-white border-transparent' : 'bg-stone-50 text-stone-700 border-stone-200'}" style="${state.checkoutMode === 'dine_in' ? `background:${rest.primary_color}` : ''}">🍽️ En mesa</button>` : ''}
+              </div>
+              <div class="space-y-2.5">
+                ${state.checkoutMode === 'dine_in' ? `<div><label class="block text-xs font-semibold text-stone-700 mb-1">Mesa *</label><input value="${esc(state.checkoutForm.tableNumber)}" oninput="updateCheckoutField('tableNumber', this.value)" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm bg-white" />${state.checkoutErrors.tableNumber ? `<div class="text-xs text-red-600">${state.checkoutErrors.tableNumber}</div>` : ''}</div>` : ''}
+                <div><label class="block text-xs font-semibold text-stone-700 mb-1">Nombres completos ${state.checkoutMode !== 'dine_in' ? '*' : ''}</label><input value="${esc(state.checkoutForm.fullName)}" oninput="updateCheckoutField('fullName', this.value)" placeholder="Ej. María Fernanda López" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm bg-white" />${state.checkoutErrors.fullName ? `<div class="text-xs text-red-600">${state.checkoutErrors.fullName}</div>` : ''}</div>
+                ${state.checkoutMode === 'delivery' ? `<div><label class="block text-xs font-semibold text-stone-700 mb-1">Dirección exacta *</label><input value="${esc(state.checkoutForm.address)}" oninput="updateCheckoutField('address', this.value)" placeholder="Av. Larco 450, Miraflores" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm bg-white" />${state.checkoutErrors.address ? `<div class="text-xs text-red-600">${state.checkoutErrors.address}</div>` : ''}</div>` : ''}
+              </div>
+              <pre id="wa-preview-live" class="whitespace-pre-wrap font-sans text-xs bg-[#EFEAE2] text-stone-800 p-3 rounded-xl border border-stone-300">${esc(buildWhatsAppMessage(rest))}</pre>
+            </div>
+            <div class="p-4 border-t border-stone-200 bg-stone-50 space-y-2">
+              <div class="flex justify-between items-center text-sm"><span class="font-semibold text-stone-600">Total estimado</span><span class="font-bold text-lg tabular">${money(subtotal, rest.currency_symbol)}</span></div>
+              <button onclick="submitWhatsAppOrder()" class="w-full py-3 rounded-xl font-bold text-sm text-white bg-emerald-600 cursor-pointer">💬 Comprar y enviar por WhatsApp</button>
+            </div>
+          </div>
+        </div>
+      ` : '';
+
+      return `
+        <div class="p-3 sm:p-5 flex-1">
+          <div class="${isPhone ? 'phone-frame border border-stone-300' : 'max-w-4xl mx-auto rounded-2xl overflow-hidden border border-stone-300 shadow-lg'} bg-[#FAF8F5] text-stone-900 relative flex flex-col">
+            <!-- Public Header: ZERO Admin Links -->
+            <div class="bg-[#FAF8F5]/95 border-b border-stone-200 px-4 py-3 flex items-center justify-between gap-2 sticky top-0 z-20">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <div class="w-9 h-9 rounded-xl text-white font-bold flex items-center justify-center shrink-0" style="background:${rest.primary_color}">${esc(rest.name.slice(0, 1))}</div>
+                <div class="min-w-0">
+                  <div class="font-bold text-sm leading-tight truncate">${esc(rest.name)}</div>
+                  <div class="text-xs text-stone-500 flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-emerald-500 inline-block"></span> Abierto ahora</div>
+                </div>
+              </div>
+              ${!isPhone ? `
+                <div class="flex items-center gap-1">
+                  ${[['inicio', 'Inicio'], ['carta', 'La Carta'], ['reservar', 'Reservar'], ['ubicacion', 'Ubicación'], ['contacto', 'Contacto']].map(([k, lbl]) => `
+                    <button onclick="setStoreTab('${k}')" class="px-3 py-1.5 rounded-full text-xs font-bold cursor-pointer ${state.storeTab === k ? 'text-white' : 'text-stone-600 hover:bg-stone-200/70'}" style="${state.storeTab === k ? `background:${rest.primary_color}` : ''}">${lbl}</button>
+                  `).join('')}
+                </div>
+              ` : ''}
+            </div>
+
+            ${state.tableQR ? `<div class="text-white text-xs font-bold text-center py-2 px-3" style="background:${rest.primary_color}">🍽️ Escaneaste el QR de la Mesa ${esc(state.tableQR)}</div>` : ''}
+
+            <div class="p-4 pb-24">
+              ${tabContent}
+              <!-- Public Footer: ZERO Admin Links -->
+              <div class="mt-8 pt-4 border-t border-stone-200 text-center text-xs text-stone-400">
+                © ${new Date().getFullYear()} ${esc(rest.name)} · Carta digital y pedidos por WhatsApp
+              </div>
+            </div>
+
+            ${totalCount > 0 ? `
+              <div class="sticky ${isPhone ? 'bottom-16' : 'bottom-4'} px-4 pb-2 z-30">
+                <button onclick="openCheckout()" class="w-full py-3.5 px-4 rounded-2xl text-white font-bold text-sm flex items-center justify-between shadow-xl cursor-pointer" style="background:${rest.primary_color}">
+                  <span class="flex items-center gap-2"><span class="bg-white/25 px-2 py-0.5 rounded-lg text-xs tabular">${totalCount}</span> Ver pedido y comprar</span>
+                  <span class="tabular">${money(subtotal, rest.currency_symbol)}</span>
+                </button>
+              </div>
+            ` : ''}
+
+            ${isPhone ? `
+              <div class="sticky bottom-0 z-30 bg-white/95 border-t border-stone-200 grid grid-cols-5 p-1">
+                ${[['inicio', '🏠', 'Inicio'], ['carta', '🍽️', 'Carta'], ['reservar', '📅', 'Reservar'], ['ubicacion', '📍', 'Mapa'], ['contacto', '💬', 'Contacto']].map(([k, ic, lbl]) => `
+                  <button onclick="setStoreTab('${k}')" class="flex flex-col items-center py-1.5 rounded-xl text-xs font-bold cursor-pointer" style="${state.storeTab === k ? `color:${rest.primary_color}; background:${rest.primary_color}14` : 'color:#78716C'}">
+                    <span class="text-base leading-none mb-0.5">${ic}</span><span>${lbl}</span>
+                  </button>
+                `).join('')}
+              </div>
+            ` : ''}
+          </div>
+          ${checkoutSheet}
+        </div>
+      `;
+    }
+
+    function renderAdmin() {
+      if (!state.authSession) return renderLoginScreen(false);
+      const rest = getAdminRest();
+      const sub = getSubInfo(rest);
+      const baseUrl = `https://${getPublicHost(rest)}`;
+      const tableUrl = `${baseUrl}?mesa=${state.qrTableNum || '1'}`;
+      const orders = rest.orders || [];
+      const filteredOrders = orders.filter(o => !state.orderDateFilter || o.date === state.orderDateFilter);
+      const filteredSum = filteredOrders.reduce((s, o) => s + Number(o.estimated_total || 0), 0);
+      const todayOrders = orders.filter(o => o.date === todayStr);
+      const todaySum = todayOrders.reduce((s, o) => s + Number(o.estimated_total || 0), 0);
+      const modeLabels = { delivery: '🛵 Delivery', pickup: '🛍️ Recojo', dine_in: '🍽️ Mesa' };
+      const payments = rest.subscription_payments || [];
+
+      return `
+        <div class="max-w-4xl mx-auto w-full p-4 space-y-4">
+          ${sub.status === 'expired' ? `
+            <div class="p-4 rounded-2xl bg-red-500/15 border border-red-500/40 text-xs flex flex-wrap items-center justify-between gap-3">
+              <div class="text-red-500">
+                <strong>⚠️ Suscripción vencida (${esc(sub.paidUntil)}):</strong> Tu web pública está en <strong>pausa automática</strong> hasta regularizar el pago mensual de <strong>${money(sub.fee, rest.currency_symbol)}</strong>.
+              </div>
+              <button onclick="setAdminTab('billing')" class="px-3.5 py-2 rounded-xl font-bold text-white bg-red-600 cursor-pointer">Pagar y reactivar ahora</button>
+            </div>
+          ` : sub.status === 'expiring_soon' ? `
+            <div class="p-3.5 rounded-2xl bg-amber-500/15 border border-amber-500/40 text-xs flex flex-wrap items-center justify-between gap-3">
+              <div class="text-amber-600">
+                <strong>⏳ Tu suscripción (${money(sub.fee, rest.currency_symbol)}/mes) vence en ${sub.days} día(s) (${esc(sub.paidUntil)}).</strong> Renuévala para evitar pausas automáticas.
+              </div>
+              <button onclick="setAdminTab('billing')" class="px-3 py-1.5 rounded-xl font-bold border border-amber-500/40 bg-[var(--card)] cursor-pointer">Ir a Mi Suscripción</button>
+            </div>
+          ` : ''}
+
+          <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div class="text-xs font-bold uppercase text-[var(--muted-foreground)]">${state.authSession.role === 'superadmin' ? 'Editando como Super-Admin' : 'Portal Privado de Dueños'}</div>
+              <h1 class="text-xl font-bold">${esc(rest.name)}</h1>
+              <div class="text-xs text-[var(--muted-foreground)]">Web: <strong>${esc(getPublicHost(rest))}</strong> · Sesión: ${esc(state.authSession.email)}</div>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              ${state.authSession.role === 'superadmin' ? `<button onclick="setView('control')" class="px-3 py-2 rounded-xl text-xs font-bold border border-[var(--border)] bg-[var(--background)] cursor-pointer">← Volver a Control Maestro</button>` : ''}
+              <button onclick="selectRestaurant('${rest.id}')" class="px-3 py-2 rounded-xl text-xs font-bold border border-[var(--border)] bg-[var(--background)] cursor-pointer">👁️ Ver web pública</button>
+              <button onclick="openNewDish()" class="px-3.5 py-2 rounded-xl text-xs font-bold text-white cursor-pointer" style="background:${rest.primary_color}">+ Nuevo plato</button>
+              <button onclick="logoutAdmin()" class="px-3 py-2 rounded-xl text-xs font-bold text-red-500 border border-red-500/30 bg-red-500/10 cursor-pointer">Salir</button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5"><div class="text-xs text-[var(--muted-foreground)]">Platos activos</div><div class="text-2xl font-bold tabular mt-1">${rest.dishes.filter(d => d.is_available).length} / ${rest.dishes.length}</div></div>
+            <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5"><div class="text-xs text-[var(--muted-foreground)]">Pedidos hoy</div><div class="text-2xl font-bold tabular mt-1">${todayOrders.length}</div></div>
+            <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5"><div class="text-xs text-[var(--muted-foreground)]">Ventas hoy (est.)</div><div class="text-2xl font-bold tabular text-emerald-500 mt-1">${money(todaySum, rest.currency_symbol)}</div></div>
+            <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5">
+              <div class="text-xs text-[var(--muted-foreground)]">Suscripción hasta</div>
+              <div class="text-sm font-bold tabular mt-2 ${sub.status === 'expired' ? 'text-red-500' : sub.status === 'expiring_soon' ? 'text-amber-500' : 'text-emerald-500'}">${esc(sub.paidUntil)}</div>
+            </div>
+          </div>
+
+          <div class="flex gap-2 overflow-x-auto no-scrollbar">
+            ${[['dishes', '🍽️ Platos y Precios'], ['orders', `📊 Historial (${orders.length})`], ['billing', '💳 Mi Suscripción'], ['qr', '📷 Códigos QR'], ['settings', '🖼️ Banner, Redes y WhatsApp']].map(([k, lbl]) => `
+              <button onclick="setAdminTab('${k}')" class="px-4 py-2 rounded-full text-xs font-bold border cursor-pointer whitespace-nowrap ${state.adminTab === k ? 'text-white border-transparent' : 'bg-[var(--card)] border-[var(--border)] text-[var(--foreground)]'}" style="${state.adminTab === k ? `background:${rest.primary_color}` : ''}">${lbl}</button>
+            `).join('')}
+          </div>
+
+          ${state.adminTab === 'dishes' ? `
+            <div class="space-y-2.5">
+              ${rest.dishes.map(d => `
+                <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-3 flex flex-wrap items-center gap-3">
+                  <img src="${d.image_url}" alt="${esc(d.name)}" class="w-16 h-16 rounded-xl object-cover shrink-0" />
+                  <div class="flex-1 min-w-[180px]">
+                    <div class="font-bold text-sm">${esc(d.name)}</div>
+                    <div class="flex flex-wrap items-center gap-2 mt-1.5">
+                      <button onclick="quickEditPrice('${d.id}')" class="px-2.5 py-1 rounded-full text-xs font-bold tabular bg-[var(--background)] border border-[var(--border)] cursor-pointer">${money(d.price, rest.currency_symbol)} · Editar</button>
+                      <button onclick="toggleDishAvail('${d.id}')" class="px-2.5 py-1 rounded-full text-xs font-bold cursor-pointer ${d.is_available ? 'bg-emerald-500/15 text-emerald-600' : 'bg-red-500/15 text-red-600'}">${d.is_available ? '● Disponible' : '○ Agotado'}</button>
+                    </div>
+                  </div>
+                  <div class="flex gap-1.5">
+                    <button onclick="openNewDish('${d.id}')" class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-[var(--border)] bg-[var(--background)] cursor-pointer">Editar</button>
+                    <button onclick="deleteDish('${d.id}')" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-red-500/10 text-red-600 cursor-pointer">Eliminar</button>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          ` : ''}
+
+          ${state.adminTab === 'orders' ? `
+            <div class="space-y-3">
+              <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div><h2 class="font-bold text-base">Historial de Compras por Día</h2><p class="text-xs text-[var(--muted-foreground)]">Pedidos enviados hacia WhatsApp para control diario.</p></div>
+                  <button onclick="exportOrdersCsv()" class="px-3 py-2 rounded-xl text-xs font-bold border border-[var(--border)] bg-[var(--background)] cursor-pointer">⬇️ Exportar CSV</button>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                  <button onclick="setOrderDateFilter('')" class="px-3 py-1.5 rounded-full text-xs font-bold border cursor-pointer ${state.orderDateFilter === '' ? 'text-white border-transparent' : 'bg-[var(--background)] border-[var(--border)]'}" style="${state.orderDateFilter === '' ? `background:${rest.primary_color}` : ''}">Todos (${orders.length})</button>
+                  <button onclick="setOrderDateFilter('${todayStr}')" class="px-3 py-1.5 rounded-full text-xs font-bold border cursor-pointer ${state.orderDateFilter === todayStr ? 'text-white border-transparent' : 'bg-[var(--background)] border-[var(--border)]'}" style="${state.orderDateFilter === todayStr ? `background:${rest.primary_color}` : ''}">Hoy</button>
+                  <button onclick="setOrderDateFilter('${yesterdayDate}')" class="px-3 py-1.5 rounded-full text-xs font-bold border cursor-pointer ${state.orderDateFilter === yesterdayDate ? 'text-white border-transparent' : 'bg-[var(--background)] border-[var(--border)]'}" style="${state.orderDateFilter === yesterdayDate ? `background:${rest.primary_color}` : ''}">Ayer</button>
+                  <input type="date" value="${esc(state.orderDateFilter)}" onchange="setOrderDateFilter(this.value)" class="px-3 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs" />
+                </div>
+                <div class="text-xs font-bold">Total filtrado: <span class="text-emerald-500 tabular">${money(filteredSum, rest.currency_symbol)}</span> (${filteredOrders.length} pedidos)</div>
+              </div>
+              ${filteredOrders.map(o => `
+                <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 flex flex-wrap justify-between items-start gap-3">
+                  <div class="space-y-1">
+                    <div class="flex flex-wrap items-center gap-2 text-xs"><span class="px-2 py-0.5 rounded-full bg-[var(--background)] border border-[var(--border)] font-bold">${modeLabels[o.order_type] || o.order_type}</span><strong class="text-sm">${esc(o.customer_name)}</strong></div>
+                    <div class="text-xs">${esc(o.items_summary)}</div>
+                    ${o.address ? `<div class="text-xs text-[var(--muted-foreground)]">📍 ${esc(o.address)}</div>` : ''}
+                  </div>
+                  <div class="text-right"><div class="font-bold text-base tabular" style="color:${rest.primary_color}">${money(o.estimated_total, rest.currency_symbol)}</div><div class="text-xs text-[var(--muted-foreground)] tabular">${esc(o.date)} · ${esc(o.time)}</div></div>
+                </div>
+              `).join('')}
+            </div>
+          ` : ''}
+
+          ${state.adminTab === 'billing' ? (() => {
+            const pb = getBillingConfig();
+            const p1 = sub.fee;
+            const p3 = pb.plan_3m_price;
+            const p12 = pb.plan_12m_price;
+            const save3 = Math.max(0, p1 * 3 - p3);
+            const save12 = Math.max(0, p1 * 12 - p12);
+            const selPrice = state.ownerPlanMonths === 12 ? p12 : state.ownerPlanMonths === 3 ? p3 : p1;
+            const selLabel = state.ownerPlanMonths === 12 ? '1 Año (12 meses)' : state.ownerPlanMonths === 3 ? '3 Meses (Oferta)' : '1 Mes';
+            const waText = encodeURIComponent(`¡Hola! Adjunto mi constancia ${state.ownerPayMethod} de ${money(selPrice, rest.currency_symbol)} por el plan ${selLabel} para "${rest.name}" (${getPublicHost(rest)}).${state.ownerPayRef ? ' N° Op: ' + state.ownerPayRef : ''}`);
+            const waUrl = `https://wa.me/${pb.support_whatsapp.replace(/\D/g, '')}?text=${waText}`;
+            return `
+            <div class="space-y-4">
+              <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-5 space-y-4">
+                <div class="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <h2 class="font-bold text-lg">Mi Suscripción y Ofertas</h2>
+                    <p class="text-xs text-[var(--muted-foreground)] mt-0.5">Elige tu plan (1 mes, 3 meses o 1 año) y paga con <strong>Yape, Plin o Tarjeta</strong>. Si vence sin pago, tu carta pública entra en pausa automática.</p>
+                  </div>
+                  <span class="px-3 py-1 rounded-full text-xs font-bold ${sub.status === 'expired' ? 'bg-red-500/15 text-red-500' : sub.status === 'expiring_soon' ? 'bg-amber-500/15 text-amber-600' : 'bg-emerald-500/15 text-emerald-600'}">
+                    ${sub.status === 'expired' ? 'Vencida · En pausa' : sub.status === 'expiring_soon' ? `Vence en ${sub.days} días` : `Al día (${sub.days} días)`}
+                  </span>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div class="p-3.5 rounded-xl bg-[var(--background)] border border-[var(--border)]">
+                    <div class="text-xs text-[var(--muted-foreground)]">Tarifa mensual</div>
+                    <div class="text-xl font-bold tabular mt-0.5" style="color:${rest.primary_color}">${money(p1, rest.currency_symbol)}</div>
+                  </div>
+                  <div class="p-3.5 rounded-xl bg-[var(--background)] border border-[var(--border)]">
+                    <div class="text-xs text-[var(--muted-foreground)]">Inicio de cuenta</div>
+                    <div class="text-base font-bold tabular mt-1">${esc(rest.subscription_started_at || todayStr)}</div>
+                  </div>
+                  <div class="p-3.5 rounded-xl bg-[var(--background)] border border-[var(--border)]">
+                    <div class="text-xs text-[var(--muted-foreground)]">Pagado hasta</div>
+                    <div class="text-base font-bold tabular mt-1">${esc(sub.paidUntil)}</div>
+                  </div>
+                </div>
+
+                <!-- 1. Plan selector: 1 Mes / 3 Meses / 1 Año -->
+                <div class="space-y-2">
+                  <div class="text-xs font-bold">1. Elige tu plan de renovación:</div>
+                  <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    ${[
+                      { m: 1, title: '1 Mes', sub: '+30 días', price: p1, badge: '' },
+                      { m: 3, title: '3 Meses (Oferta)', sub: '+90 días', price: p3, badge: save3 > 0 ? `Ahorras S/ ${save3.toFixed(0)}` : 'Trimestral' },
+                      { m: 12, title: '1 Año (Mejor Oferta)', sub: '+365 días', price: p12, badge: save12 > 0 ? `Ahorras S/ ${save12.toFixed(0)}` : 'Anual' },
+                    ].map(pl => {
+                      const active = state.ownerPlanMonths === pl.m;
+                      return `
+                      <button type="button" onclick="setOwnerPlanMonths(${pl.m})" class="p-3.5 rounded-xl text-left cursor-pointer border-2 transition ${active ? 'bg-teal-500/10 border-teal-700' : 'bg-[var(--background)] border-[var(--border)]'}">
+                        <div class="flex items-center justify-between gap-1">
+                          <span class="font-bold text-xs">${pl.title}</span>
+                          ${pl.badge ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-500/15 text-emerald-600">${pl.badge}</span>` : ''}
+                        </div>
+                        <div class="text-xl font-extrabold tabular mt-1" style="color:${rest.primary_color}">${money(pl.price, rest.currency_symbol)}</div>
+                        <div class="text-[11px] text-[var(--muted-foreground)]">${pl.sub}</div>
+                      </button>`;
+                    }).join('')}
+                  </div>
+                </div>
+
+                <!-- 2. Method selector: Yape / Plin / Tarjeta -->
+                <div class="space-y-2.5">
+                  <div class="text-xs font-bold">2. Elige tu medio de pago (Perú):</div>
+                  <div class="flex flex-wrap gap-2">
+                    ${[['Yape', '💜 Yape'], ['Plin', '💚 Plin'], ['Tarjeta', '💳 Tarjeta / Mercado Pago']].map(([m, lbl]) => `
+                      <button type="button" onclick="setOwnerPayMethod('${m}')" class="px-3.5 py-2 rounded-xl text-xs font-bold border cursor-pointer ${state.ownerPayMethod === m ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-transparent' : 'bg-[var(--background)] border-[var(--border)]'}">${lbl}</button>
+                    `).join('')}
+                  </div>
+
+                  ${(state.ownerPayMethod === 'Yape' || state.ownerPayMethod === 'Plin') ? `
+                    <div class="p-4 rounded-xl border space-y-3 ${state.ownerPayMethod === 'Yape' ? 'bg-purple-500/10 border-purple-500/30' : 'bg-emerald-500/10 border-emerald-500/30'}">
+                      <div class="flex flex-wrap justify-between items-start gap-2">
+                        <div>
+                          <div class="text-xs font-bold ${state.ownerPayMethod === 'Yape' ? 'text-purple-600' : 'text-emerald-600'}">Paga con ${state.ownerPayMethod} al número:</div>
+                          <div class="text-xl font-extrabold tabular">${esc(state.ownerPayMethod === 'Yape' ? pb.yape_number : pb.plin_number)}</div>
+                          <div class="text-xs text-[var(--muted-foreground)]">Titular: <strong>${esc(pb.wallet_holder)}</strong></div>
+                        </div>
+                        <div class="text-right">
+                          <div class="text-[11px] text-[var(--muted-foreground)]">Total a transferir</div>
+                          <div class="text-xl font-extrabold tabular" style="color:${rest.primary_color}">${money(selPrice, rest.currency_symbol)}</div>
+                        </div>
+                      </div>
+                      <input value="${esc(state.ownerPayRef)}" oninput="setOwnerPayRef(this.value)" placeholder="N° de operación ${state.ownerPayMethod} (opcional, ej. 482910)" class="w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--card)] text-xs" />
+                      <div class="flex flex-wrap gap-2">
+                        <button type="button" onclick="paySubscriptionDemo('${rest.id}', ${state.ownerPlanMonths}, '${state.ownerPayMethod}', ${selPrice}, state.ownerPayRef)" class="px-4 py-2.5 rounded-xl text-xs font-bold text-white cursor-pointer" style="background:${rest.primary_color}">
+                          ✓ Confirmar pago ${state.ownerPayMethod} (${money(selPrice, rest.currency_symbol)})
+                        </button>
+                        <a href="${waUrl}" target="_blank" rel="noopener noreferrer" class="px-3.5 py-2.5 rounded-xl text-xs font-bold border border-[var(--border)] bg-[var(--card)]">
+                          📲 Enviar constancia por WhatsApp
+                        </a>
+                      </div>
+                    </div>
+                  ` : `
+                    <div class="p-4 rounded-xl bg-[var(--background)] border border-[var(--border)] flex flex-wrap justify-between items-center gap-3">
+                      <div class="text-xs text-[var(--muted-foreground)]">Pago automático con tarjeta vía Mercado Pago Perú / Culqi por <strong>${money(selPrice, rest.currency_symbol)}</strong> (${selLabel}).</div>
+                      <button type="button" onclick="paySubscriptionDemo('${rest.id}', ${state.ownerPlanMonths}, 'Tarjeta / Mercado Pago', ${selPrice})" class="px-4 py-2.5 rounded-xl text-xs font-bold text-white cursor-pointer" style="background:${rest.primary_color}">
+                        💳 Pagar ${money(selPrice, rest.currency_symbol)} ahora
+                      </button>
+                    </div>
+                  `}
+                </div>
+              </div>
+
+              <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-5 space-y-2.5">
+                <h3 class="font-bold text-sm">Recibos y pagos anteriores</h3>
+                ${payments.length === 0 ? `<div class="text-xs text-[var(--muted-foreground)]">Sin pagos registrados todavía.</div>` :
+                  payments.map(p => `
+                    <div class="p-3 rounded-xl bg-[var(--background)] border border-[var(--border)] flex flex-wrap justify-between items-center gap-2 text-xs">
+                      <div>
+                        <strong>Periodo: ${esc(p.period_start)} → ${esc(p.period_end)}</strong>
+                        <span class="ml-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--secondary)]">${p.months === 12 ? '1 Año' : p.months === 3 ? '3 Meses' : '1 Mes'}</span>
+                        <div class="text-[var(--muted-foreground)] mt-0.5">${esc(p.method)} · Ref: ${esc(p.reference)}</div>
+                      </div>
+                      <span class="font-bold text-emerald-500 tabular">${money(p.amount, rest.currency_symbol)}</span>
+                    </div>
+                  `).join('')
+                }
+              </div>
+            </div>
+            `;
+          })() : ''}
+
+          ${state.adminTab === 'qr' ? `
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-5 flex flex-col items-center text-center gap-3">
+                <h2 class="font-bold text-base">QR Principal</h2>${makeVisualQrSvg(baseUrl)}<code class="text-xs px-3 py-1 rounded-lg bg-[var(--background)] border border-[var(--border)]">${esc(baseUrl)}</code>
+              </div>
+              <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-5 flex flex-col items-center text-center gap-3">
+                <h2 class="font-bold text-base">QR por Mesa</h2>
+                <input value="${esc(state.qrTableNum)}" oninput="setQrTable(this.value)" class="w-20 px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--background)] text-xs font-bold text-center" />
+                ${makeVisualQrSvg(tableUrl)}<code class="text-xs px-3 py-1 rounded-lg bg-[var(--background)] border border-[var(--border)]">${esc(tableUrl)}</code>
+              </div>
+            </div>
+          ` : ''}
+
+          ${state.adminTab === 'settings' ? `
+            <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-5 space-y-4">
+              <div class="space-y-2">
+                <h2 class="font-bold text-base">🖼️ Foto del local / Banner principal</h2>
+                <img src="${rest.cover}" alt="Banner actual" class="w-full h-36 object-cover rounded-xl border border-[var(--border)]" />
+                <label class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold border border-[var(--border)] bg-[var(--background)] cursor-pointer">
+                  📷 Subir nueva foto de portada / local
+                  <input type="file" accept="image/*" onchange="handleAdminCoverFile(this)" class="hidden" />
+                </label>
+              </div>
+              <div class="pt-2 border-t border-[var(--border)] space-y-2">
+                <h3 class="font-bold text-sm">Modalidades de pedido</h3>
+                <div class="flex flex-wrap gap-2">
+                  ${[['enable_delivery', '🛵 Delivery'], ['enable_pickup', '🛍️ Recojo'], ['enable_dine_in', '🍽️ Mesa']].map(([k, lbl]) => `
+                    <button onclick="toggleModeSetting('${k}')" class="px-3.5 py-2 rounded-xl border text-xs font-bold cursor-pointer ${rest[k] ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-600' : 'bg-[var(--background)] border-[var(--border)] text-[var(--muted-foreground)]'}">${rest[k] ? '✓' : '✗'} ${lbl}</button>
+                  `).join('')}
+                </div>
+              </div>
+              <div class="pt-2 border-t border-[var(--border)] grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div><label class="block text-xs font-semibold text-[var(--muted-foreground)] mb-1">Instagram</label><input value="${esc(rest.instagram_url || '')}" oninput="updateRestSetting('instagram_url', this.value)" class="w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs" /></div>
+                <div><label class="block text-xs font-semibold text-[var(--muted-foreground)] mb-1">Facebook</label><input value="${esc(rest.facebook_url || '')}" oninput="updateRestSetting('facebook_url', this.value)" class="w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs" /></div>
+                <div><label class="block text-xs font-semibold text-[var(--muted-foreground)] mb-1">TikTok</label><input value="${esc(rest.tiktok_url || '')}" oninput="updateRestSetting('tiktok_url', this.value)" class="w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs" /></div>
+              </div>
+            </div>
+          ` : ''}
+
+          ${state.newDishOpen ? `
+            <div class="fixed inset-0 z-50 bg-black/55 flex items-end sm:items-center justify-center p-0 sm:p-4" onclick="closeNewDish()">
+              <form onsubmit="saveDishDraft(event)" class="bg-[var(--card)] text-[var(--foreground)] w-full max-w-md rounded-t-3xl sm:rounded-2xl p-5 space-y-3 border border-[var(--border)] shadow-2xl" onclick="event.stopPropagation()">
+                <div class="flex justify-between items-center"><h2 class="font-bold text-base">${state.editingDishId ? 'Editar plato' : 'Nuevo plato'}</h2><button type="button" onclick="closeNewDish()" class="font-bold cursor-pointer">✕</button></div>
+                <div><label class="block text-xs font-semibold text-[var(--muted-foreground)] mb-1">Foto del plato</label><input type="file" accept="image/*" onchange="handlePhotoFile(this)" class="text-xs w-full" />${state.uploadInfo ? `<div class="text-xs text-emerald-500 mt-1">✓ ${esc(state.uploadInfo)}</div>` : ''}</div>
+                <input value="${esc(state.dishDraft.name)}" oninput="updateDishDraft('name', this.value)" placeholder="Nombre del plato *" class="w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-sm" required />
+                <div class="grid grid-cols-2 gap-2">
+                  <select onchange="updateDishDraft('category_id', this.value)" class="px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-sm">${rest.categories.map(c => `<option value="${c.id}" ${state.dishDraft.category_id === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
+                  <input type="number" step="0.5" min="0" value="${esc(state.dishDraft.price)}" oninput="updateDishDraft('price', this.value)" placeholder="Precio *" class="px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-sm" required />
+                </div>
+                <textarea oninput="updateDishDraft('description', this.value)" rows="2" placeholder="Descripción..." class="w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-sm">${esc(state.dishDraft.description)}</textarea>
+                <button type="submit" class="w-full py-3 rounded-xl font-bold text-sm text-white cursor-pointer" style="background:${rest.primary_color}">Guardar plato</button>
+              </form>
+            </div>
+          ` : ''}
+        </div>
+      `;
+    }
+
+    function renderSuperAdmin() {
+      if (!state.authSession || state.authSession.role !== 'superadmin') return renderLoginScreen(true);
+      const pb = getBillingConfig();
+      const mrr = state.db.restaurants
+        .filter(r => r.is_active && !getSubInfo(r).autoPaused)
+        .reduce((s, r) => s + Number(r.monthly_fee ?? pb.plan_1m_price), 0);
+
+      const selectedRest = state.selectedTenantId
+        ? state.db.restaurants.find(r => r.id === state.selectedTenantId) || null
+        : null;
+
+      // Filter list for compact view
+      const q = (state.tenantSearch || '').trim().toLowerCase();
+      const filteredTenants = state.db.restaurants.filter(r => {
+        const sub = getSubInfo(r);
+        const paused = !r.is_active || sub.autoPaused;
+        if (state.tenantStatusFilter === 'active' && paused) return false;
+        if (state.tenantStatusFilter === 'expiring' && sub.status !== 'expiring_soon') return false;
+        if (state.tenantStatusFilter === 'paused' && !paused) return false;
+        if (q) {
+          const hay = `${r.name} ${r.slug} ${r.custom_domain || ''} ${r.district || ''} ${r.admin_email || ''}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+
+      // Compute monthly revenue report across all restaurants
+      const allPayments = [];
+      state.db.restaurants.forEach(r => {
+        (r.subscription_payments || []).forEach(p => {
+          allPayments.push({
+            ...p,
+            restaurant_name: r.name,
+            restaurant_host: getPublicHost(r),
+            created_at: p.created_at || p.period_start || todayStr,
+          });
+        });
+      });
+      allPayments.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+
+      const monthlyMap = {};
+      let totalAllTime = 0;
+      const byMethod = { yape: 0, plin: 0, card: 0, other: 0 };
+      allPayments.forEach(p => {
+        const amt = Number(p.amount || 0);
+        const mk = String(p.created_at || todayStr).slice(0, 7);
+        const m = String(p.method || '').toLowerCase();
+        totalAllTime += amt;
+        let bkt = 'other';
+        if (m.includes('yape')) bkt = 'yape';
+        else if (m.includes('plin')) bkt = 'plin';
+        else if (m.includes('tarjeta') || m.includes('mercado') || m.includes('culqi')) bkt = 'card';
+        byMethod[bkt] += amt;
+        if (!monthlyMap[mk]) monthlyMap[mk] = { month: mk, total: 0, count: 0, yape: 0, plin: 0, card: 0, other: 0 };
+        monthlyMap[mk].total += amt;
+        monthlyMap[mk].count += 1;
+        monthlyMap[mk][bkt] += amt;
+      });
+      const monthlyTotals = Object.values(monthlyMap).sort((a, b) => b.month.localeCompare(a.month));
+      const curMonthKey = todayStr.slice(0, 7);
+      const curMonthStats = monthlyMap[curMonthKey] || { month: curMonthKey, total: 0, count: 0 };
+
+      const pendingPayments = [];
+      state.db.restaurants.forEach(r => {
+        (r.subscription_payments || []).forEach(p => {
+          if (p.status === 'pending_verification') {
+            pendingPayments.push({ ...p, restaurant_id: r.id, restaurant_name: r.name, created_at: p.created_at || todayStr });
+          }
+        });
+      });
+
+      const filteredPayments = allPayments.filter(p => {
+        if (p.status === 'pending_verification' || p.status === 'rejected') return false;
+        if (state.revMonthFilter && !String(p.created_at).startsWith(state.revMonthFilter)) return false;
+        if (state.revMethodFilter) {
+          const m = String(p.method || '').toLowerCase();
+          if (state.revMethodFilter === 'yape' && !m.includes('yape')) return false;
+          if (state.revMethodFilter === 'plin' && !m.includes('plin')) return false;
+          if (state.revMethodFilter === 'card' && !m.includes('tarjeta') && !m.includes('mercado') && !m.includes('culqi')) return false;
+        }
+        return true;
+      });
+
+      const pd = state.plansDraft || {
+        plan_1m_price: String(pb.plan_1m_price),
+        plan_3m_price: String(pb.plan_3m_price),
+        plan_12m_price: String(pb.plan_12m_price),
+        yape_number: pb.yape_number,
+        plin_number: pb.plin_number,
+        wallet_holder: pb.wallet_holder,
+        support_whatsapp: pb.support_whatsapp,
+      };
+      const save3m = Math.max(0, Number(pd.plan_1m_price) * 3 - Number(pd.plan_3m_price));
+      const save12m = Math.max(0, Number(pd.plan_1m_price) * 12 - Number(pd.plan_12m_price));
+
+      return `
+        <div class="max-w-4xl mx-auto w-full p-4 space-y-4">
+          <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div class="text-xs font-bold uppercase text-[var(--muted-foreground)]">Control Maestro · Super-Admin</div>
+              <h1 class="text-xl font-bold">${state.db.restaurants.length} Restaurantes · MRR activo: <span class="text-emerald-500 tabular">S/ ${mrr.toFixed(2)}/mes</span></h1>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button onclick="setView('signup')" class="px-3 py-2 rounded-xl text-xs font-bold border border-[var(--border)] bg-[var(--background)] cursor-pointer">🔗 Ver link /suscribirse</button>
+              <button onclick="openNewTenant()" class="px-4 py-2 rounded-xl text-xs font-bold bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer">+ Nuevo Restaurante</button>
+              <button onclick="logoutAdmin()" class="px-3 py-2 rounded-xl text-xs font-bold text-red-500 border border-red-500/30 bg-red-500/10 cursor-pointer">Salir</button>
+            </div>
+          </div>
+
+          ${pendingPayments.length > 0 ? `
+            <div class="bg-amber-500/10 border border-amber-500/40 rounded-2xl p-4 space-y-2.5">
+              <div class="text-xs font-extrabold text-amber-700">⏳ Pagos Yape / Plin por verificar (${pendingPayments.length}) — valida en tu app antes de activar</div>
+              ${pendingPayments.map(p => `
+                <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div>
+                    <strong>${esc(p.restaurant_name)}</strong> · ${p.months === 12 ? '1 Año' : p.months === 3 ? '3 Meses' : '1 Mes'} · <strong class="tabular">S/ ${Number(p.amount).toFixed(2)}</strong>
+                    <div class="text-[var(--muted-foreground)]">${esc(p.method)} · N° Op: <strong>${esc(p.reference)}</strong></div>
+                  </div>
+                  <div class="flex gap-1.5">
+                    <button onclick="approvePendingPaymentDemo('${p.restaurant_id}', '${p.id}')" class="px-3 py-1.5 rounded-lg font-bold bg-emerald-600 text-white cursor-pointer">✓ Aprobar y activar</button>
+                    <button onclick="rejectPendingPaymentDemo('${p.restaurant_id}', '${p.id}')" class="px-2.5 py-1.5 rounded-lg font-bold bg-red-500/15 text-red-500 border border-red-500/30 cursor-pointer">✕ Rechazar</button>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          ` : ''}
+
+          <!-- Super-Admin 3 Navigation Tabs -->
+          <div class="flex flex-wrap gap-2">
+            ${[
+              ['restaurants', `🏪 Restaurantes (${state.db.restaurants.length})`],
+              ['revenue', `💰 Ingresos Mensuales`],
+              ['plans', `🏷️ Ofertas y Yape/Plin`],
+            ].map(([k, lbl]) => `
+              <button onclick="setSuperTab('${k}')" class="px-4 py-2 rounded-full text-xs font-bold border cursor-pointer ${state.superTab === k ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-transparent' : 'bg-[var(--card)] border-[var(--border)]'}">${lbl}</button>
+            `).join('')}
+          </div>
+
+          <!-- TAB 1A: COMPACT RESTAURANT LIST -->
+          ${state.superTab === 'restaurants' && !selectedRest ? `
+            <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-3 flex flex-wrap items-center gap-2.5">
+              <input value="${esc(state.tenantSearch)}" oninput="setTenantSearch(this.value)" placeholder="🔍 Buscar restaurante por nombre, dominio, distrito o correo..." class="flex-1 min-w-[200px] px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs" />
+              <div class="flex flex-wrap gap-1.5">
+                ${[['all', 'Todos'], ['active', 'Activos'], ['expiring', 'Por vencer'], ['paused', 'Pausados / Vencidos']].map(([k, lbl]) => `
+                  <button onclick="setTenantStatusFilter('${k}')" class="px-3 py-1.5 rounded-full text-xs font-bold border cursor-pointer ${state.tenantStatusFilter === k ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-transparent' : 'bg-[var(--background)] border-[var(--border)]'}">${lbl}</button>
+                `).join('')}
+              </div>
+            </div>
+
+            <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl overflow-hidden">
+              <div class="px-4 py-2.5 bg-[var(--background)] border-b border-[var(--border)] text-[11px] font-bold uppercase text-[var(--muted-foreground)] flex justify-between">
+                <span>Restaurante · Dominio / Subdominio (clic para gestionar)</span>
+                <span>Plan · Vencimiento · Estado</span>
+              </div>
+              ${filteredTenants.length === 0 ? `<div class="p-6 text-center text-xs text-[var(--muted-foreground)]">No hay restaurantes con ese filtro.</div>` :
+                filteredTenants.map((r, idx) => {
+                  const sub = getSubInfo(r);
+                  const paused = !r.is_active || sub.autoPaused;
+                  const badgeCls = paused ? 'bg-red-500/15 text-red-500' : sub.status === 'expiring_soon' ? 'bg-amber-500/15 text-amber-600' : 'bg-emerald-500/15 text-emerald-600';
+                  const badgeTxt = sub.autoPaused ? '⏸ Auto-pausado' : !r.is_active ? '⏸ Pausado' : sub.status === 'expiring_soon' ? `⚠ Vence en ${sub.days}d` : '● Activo';
+                  return `
+                  <div onclick="selectTenantDetail('${r.id}')" class="px-4 py-3 flex flex-wrap items-center justify-between gap-3 cursor-pointer hover:bg-[var(--background)] transition ${idx > 0 ? 'border-t border-[var(--border)]' : ''}">
+                    <div class="flex items-center gap-3 min-w-[210px] flex-1">
+                      <img src="${r.cover}" alt="" class="w-10 h-10 rounded-xl object-cover shrink-0 border border-[var(--border)] ${paused ? 'opacity-45 grayscale' : ''}" />
+                      <div class="min-w-0">
+                        <div class="font-bold text-sm truncate">${esc(r.name)}</div>
+                        <div class="text-xs text-[var(--muted-foreground)] truncate">
+                          🌐 ${esc(getPublicHost(r))} · <span class="font-semibold">${r.custom_domain ? 'Dominio propio' : 'Subdominio'}</span> · ${esc(r.district)}
+                        </div>
+                      </div>
+                    </div>
+                    <div class="flex items-center gap-3 flex-wrap">
+                      <div class="text-right">
+                        <div class="text-xs font-bold tabular">S/ ${sub.fee.toFixed(0)}/mes</div>
+                        <div class="text-[11px] text-[var(--muted-foreground)] tabular">Vence: ${esc(sub.paidUntil)}</div>
+                      </div>
+                      <span class="px-2.5 py-1 rounded-full text-[11px] font-bold ${badgeCls}">${badgeTxt}</span>
+                      <span class="text-xs font-bold text-teal-700">Gestionar →</span>
+                    </div>
+                  </div>`;
+                }).join('')
+              }
+            </div>
+          ` : ''}
+
+          <!-- TAB 1B: SELECTED RESTAURANT MANAGEMENT DETAIL -->
+          ${state.superTab === 'restaurants' && selectedRest ? (() => {
+            const sub = getSubInfo(selectedRest);
+            const paused = !selectedRest.is_active || sub.autoPaused;
+            return `
+            <div class="space-y-4">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <button onclick="backToTenantList()" class="px-3.5 py-2 rounded-xl text-xs font-bold border border-[var(--border)] bg-[var(--card)] cursor-pointer">← Volver a la lista</button>
+                <div class="flex flex-wrap gap-2">
+                  <button onclick="state.activeRestaurantId='${selectedRest.id}'; setView('panel')" class="px-3 py-2 rounded-xl text-xs font-bold text-white cursor-pointer" style="background:${selectedRest.primary_color}">⚙️ Administrar Carta</button>
+                  <button onclick="selectRestaurant('${selectedRest.id}')" class="px-3 py-2 rounded-xl text-xs font-bold border border-[var(--border)] bg-[var(--card)] cursor-pointer">👁️ Ver Web Pública</button>
+                  <button onclick="toggleTenantActive('${selectedRest.id}')" class="px-3 py-2 rounded-xl text-xs font-bold border border-amber-500/40 bg-amber-500/10 text-amber-600 cursor-pointer">${selectedRest.is_active ? '⏸ Pausar' : '▶ Activar'}</button>
+                  <button onclick="expireSubscriptionDemo('${selectedRest.id}')" class="px-3 py-2 rounded-xl text-xs font-bold border border-red-500/30 bg-red-500/10 text-red-500 cursor-pointer">⏳ Simular vencido</button>
+                  <button onclick="deleteTenant('${selectedRest.id}')" class="px-3 py-2 rounded-xl text-xs font-bold bg-red-600 text-white cursor-pointer">🗑️ Eliminar</button>
+                </div>
+              </div>
+
+              <!-- Header banner preview -->
+              <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl overflow-hidden">
+                <div class="relative h-36 bg-stone-900">
+                  <img src="${state.editTenantDraft.cover}" alt="Banner" class="w-full h-full object-cover ${paused ? 'opacity-40 grayscale' : ''}" />
+                  <span class="absolute top-3 left-3 px-3 py-1 rounded-full text-xs font-bold text-white ${paused ? 'bg-red-600/90' : 'bg-emerald-600/90'}">
+                    ${sub.autoPaused ? '⏸ Auto-pausado (Suscripción vencida)' : selectedRest.is_active ? '● Activo' : '⏸ Pausado manual'}
+                  </span>
+                  <span class="absolute top-3 right-3 px-3 py-1 rounded-full text-xs font-bold bg-black/75 text-white">
+                    🌐 ${esc(getPublicHost(selectedRest))}
+                  </span>
+                </div>
+                <div class="p-4 flex flex-wrap justify-between items-center gap-2">
+                  <div>
+                    <h2 class="font-bold text-lg">${esc(selectedRest.name)}</h2>
+                    <div class="text-xs text-[var(--muted-foreground)]">${esc(selectedRest.district)} · Dueño: <strong>${esc(selectedRest.admin_email)}</strong> · ${selectedRest.dishes.length} platos</div>
+                  </div>
+                  <div class="text-right">
+                    <div class="text-[11px] text-[var(--muted-foreground)]">Suscripción pagada hasta</div>
+                    <div class="text-base font-extrabold tabular ${sub.status === 'expired' ? 'text-red-500' : 'text-emerald-600'}">${esc(sub.paidUntil)}</div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+                <!-- Quick Payment Form (Yape / Plin / Tarjeta · 1m / 3m / 1y) -->
+                <form onsubmit="submitSaQuickPay(event)" class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 space-y-3">
+                  <div>
+                    <h3 class="font-bold text-sm">💳 Registrar Pago (Yape / Plin / Tarjeta)</h3>
+                    <p class="text-[11px] text-[var(--muted-foreground)] mt-0.5">Registra el pago recibido y se sumará automáticamente al <strong>Registro de Ingresos Mensuales</strong>.</p>
+                  </div>
+                  <div class="grid grid-cols-3 gap-2">
+                    ${[1, 3, 12].map(m => {
+                      const pr = getPlanPrice(m, selectedRest.monthly_fee);
+                      const act = state.saQuickPay.months === m;
+                      return `
+                      <button type="button" onclick="setSaQuickPayPlan(${m})" class="p-2.5 rounded-xl border-2 text-center cursor-pointer ${act ? 'border-teal-700 bg-teal-500/10' : 'border-[var(--border)] bg-[var(--background)]'}">
+                        <div class="text-[11px] font-bold">${m === 1 ? '1 Mes' : m === 3 ? '3 Meses' : '1 Año'}</div>
+                        <div class="text-sm font-extrabold tabular text-teal-700">S/ ${pr.toFixed(0)}</div>
+                      </button>`;
+                    }).join('')}
+                  </div>
+                  <div class="grid grid-cols-2 gap-2">
+                    <div>
+                      <label class="block text-[11px] font-semibold text-[var(--muted-foreground)] mb-1">Medio de pago</label>
+                      <select onchange="updateSaQuickPay('method', this.value)" class="w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs font-semibold">
+                        ${['Yape', 'Plin', 'Tarjeta / Mercado Pago', 'Transferencia Bancaria', 'Efectivo'].map(opt => `<option value="${opt}" ${state.saQuickPay.method === opt ? 'selected' : ''}>${opt}</option>`).join('')}
+                      </select>
+                    </div>
+                    <div>
+                      <label class="block text-[11px] font-semibold text-[var(--muted-foreground)] mb-1">Monto cobrado (S/)</label>
+                      <input type="number" step="0.5" min="0" value="${esc(state.saQuickPay.amount)}" oninput="updateSaQuickPay('amount', this.value)" class="w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs font-bold" required />
+                    </div>
+                  </div>
+                  <div>
+                    <label class="block text-[11px] font-semibold text-[var(--muted-foreground)] mb-1">N° de operación / constancia (opcional)</label>
+                    <input value="${esc(state.saQuickPay.reference)}" oninput="updateSaQuickPay('reference', this.value)" placeholder="Ej. YAPE-482910" class="w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs" />
+                  </div>
+                  <button type="submit" class="w-full py-2.5 rounded-xl font-bold text-xs bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer">
+                    ✓ Registrar pago S/ ${Number(state.saQuickPay.amount || 0).toFixed(2)} (${state.saQuickPay.months === 12 ? '+365 días' : `+${state.saQuickPay.months * 30} días`})
+                  </button>
+                </form>
+
+                <!-- Edit Restaurant, Banner, Credentials & Plan Form -->
+                <form onsubmit="saveEditTenant(event)" class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 space-y-3">
+                  <h3 class="font-bold text-sm">⚙️ Editar Datos, Banner y Credenciales</h3>
+                  <div>
+                    <label class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold border border-[var(--border)] bg-[var(--background)] cursor-pointer">
+                      📷 Cambiar foto del banner principal
+                      <input type="file" accept="image/*" onchange="handleSuperBannerFile(this)" class="hidden" />
+                    </label>
+                    ${state.bannerUploadInfo ? `<div class="text-xs text-emerald-500 font-semibold mt-1">✓ ${esc(state.bannerUploadInfo)}</div>` : ''}
+                  </div>
+                  <div class="grid grid-cols-2 gap-2">
+                    <div><label class="block text-[11px] font-semibold text-[var(--muted-foreground)] mb-1">Nombre *</label><input value="${esc(state.editTenantDraft.name)}" oninput="updateEditTenantDraft('name', this.value)" class="w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs" required /></div>
+                    <div><label class="block text-[11px] font-semibold text-[var(--muted-foreground)] mb-1">Dominio propio (vacío = subdominio)</label><input value="${esc(state.editTenantDraft.custom_domain)}" oninput="updateEditTenantDraft('custom_domain', this.value)" placeholder="local.pe o vacío" class="w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs" /></div>
+                  </div>
+                  <div class="grid grid-cols-2 gap-2">
+                    <div><label class="block text-[11px] font-semibold text-[var(--muted-foreground)] mb-1">Tarifa mensual (S/)</label><input type="number" min="0" step="1" value="${esc(state.editTenantDraft.monthly_fee)}" oninput="updateEditTenantDraft('monthly_fee', this.value)" class="w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs" /></div>
+                    <div><label class="block text-[11px] font-semibold text-[var(--muted-foreground)] mb-1">Pagado hasta</label><input type="date" value="${esc(state.editTenantDraft.subscription_paid_until)}" oninput="updateEditTenantDraft('subscription_paid_until', this.value)" class="w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs" /></div>
+                  </div>
+                  <label class="flex items-center gap-2 text-xs font-semibold cursor-pointer">
+                    <input type="checkbox" ${state.editTenantDraft.auto_pause_unpaid ? 'checked' : ''} onchange="updateEditTenantDraft('auto_pause_unpaid', this.checked)" />
+                    Auto-pausar web pública al vencer la fecha
+                  </label>
+                  <div class="p-3 rounded-xl bg-[var(--background)] border border-[var(--border)] space-y-2">
+                    <div class="text-[11px] font-bold">🔑 Credenciales del dueño (rescate)</div>
+                    <input type="email" value="${esc(state.editTenantDraft.admin_email)}" oninput="updateEditTenantDraft('admin_email', this.value)" placeholder="Correo del administrador" class="w-full px-3 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--card)] text-xs" />
+                    <input value="${esc(state.editTenantDraft.new_password)}" oninput="updateEditTenantDraft('new_password', this.value)" placeholder="Nueva contraseña (opcional, mín. 6)" class="w-full px-3 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--card)] text-xs" />
+                  </div>
+                  <button type="submit" class="w-full py-2.5 rounded-xl font-bold text-xs bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer">Guardar cambios</button>
+                </form>
+              </div>
+            </div>
+            `;
+          })() : ''}
+
+          <!-- TAB 2: MONTHLY REVENUE REGISTER -->
+          ${state.superTab === 'revenue' ? `
+            <div class="space-y-4">
+              <div class="flex flex-wrap justify-between items-center gap-2">
+                <div>
+                  <h2 class="font-bold text-lg">💰 Registro de Ingresos Mensuales</h2>
+                  <p class="text-xs text-[var(--muted-foreground)]">Control consolidado de pagos por Yape, Plin y Tarjeta mes a mes.</p>
+                </div>
+                <button onclick="exportRevenueCsvDemo()" class="px-3.5 py-2 rounded-xl text-xs font-bold border border-[var(--border)] bg-[var(--card)] cursor-pointer">⬇ Exportar CSV</button>
+              </div>
+
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-3.5">
+                  <div class="text-[11px] text-[var(--muted-foreground)]">Mes actual (${formatMonthLabel(curMonthKey)})</div>
+                  <div class="text-xl font-extrabold tabular text-emerald-600 mt-0.5">S/ ${curMonthStats.total.toFixed(2)}</div>
+                  <div class="text-[11px] text-[var(--muted-foreground)]">${curMonthStats.count} pago(s)</div>
+                </div>
+                <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-3.5">
+                  <div class="text-[11px] text-[var(--muted-foreground)]">Total histórico</div>
+                  <div class="text-xl font-extrabold tabular mt-0.5">S/ ${totalAllTime.toFixed(2)}</div>
+                </div>
+                <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-3.5">
+                  <div class="text-[11px] text-[var(--muted-foreground)]">Recaudado Yape / Plin</div>
+                  <div class="text-xl font-extrabold tabular text-purple-600 mt-0.5">S/ ${(byMethod.yape + byMethod.plin).toFixed(0)}</div>
+                  <div class="text-[10px] text-[var(--muted-foreground)]">Yape: S/ ${byMethod.yape.toFixed(0)} · Plin: S/ ${byMethod.plin.toFixed(0)}</div>
+                </div>
+                <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-3.5">
+                  <div class="text-[11px] text-[var(--muted-foreground)]">MRR estimado</div>
+                  <div class="text-xl font-extrabold tabular mt-0.5">S/ ${mrr.toFixed(2)}</div>
+                </div>
+              </div>
+
+              <!-- Monthly breakdown table -->
+              <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl overflow-hidden">
+                <div class="px-4 py-2.5 border-b border-[var(--border)] font-bold text-xs">Resumen por Mes (haz clic en un mes para filtrar)</div>
+                <div class="overflow-x-auto">
+                  <table class="w-full text-xs text-left">
+                    <thead class="bg-[var(--background)] text-[var(--muted-foreground)]">
+                      <tr>
+                        <th class="px-4 py-2.5">Mes</th>
+                        <th class="px-4 py-2.5">Pagos</th>
+                        <th class="px-4 py-2.5">💜 Yape</th>
+                        <th class="px-4 py-2.5">💚 Plin</th>
+                        <th class="px-4 py-2.5">💳 Tarjeta/Otros</th>
+                        <th class="px-4 py-2.5 text-right">Total Mes</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      ${monthlyTotals.map(m => `
+                        <tr onclick="setRevMonthFilter(state.revMonthFilter === '${m.month}' ? '' : '${m.month}')" class="border-t border-[var(--border)] cursor-pointer hover:bg-[var(--background)] ${state.revMonthFilter === m.month ? 'bg-teal-500/10' : ''}">
+                          <td class="px-4 py-2.5 font-bold">${formatMonthLabel(m.month)}</td>
+                          <td class="px-4 py-2.5 tabular">${m.count}</td>
+                          <td class="px-4 py-2.5 tabular">S/ ${m.yape.toFixed(2)}</td>
+                          <td class="px-4 py-2.5 tabular">S/ ${m.plin.toFixed(2)}</td>
+                          <td class="px-4 py-2.5 tabular">S/ ${(m.card + m.other).toFixed(2)}</td>
+                          <td class="px-4 py-2.5 text-right font-extrabold tabular text-emerald-600">S/ ${m.total.toFixed(2)}</td>
+                        </tr>
+                      `).join('')}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <!-- Detailed transactions -->
+              <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl overflow-hidden">
+                <div class="px-4 py-3 border-b border-[var(--border)] flex flex-wrap justify-between items-center gap-2">
+                  <strong class="text-xs">Detalle de Pagos (${filteredPayments.length})</strong>
+                  <div class="flex flex-wrap gap-2">
+                    <input type="month" value="${esc(state.revMonthFilter)}" onchange="setRevMonthFilter(this.value)" class="px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--background)] text-xs" />
+                    <select onchange="setRevMethodFilter(this.value)" class="px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--background)] text-xs">
+                      <option value="" ${!state.revMethodFilter ? 'selected' : ''}>Todos los medios</option>
+                      <option value="yape" ${state.revMethodFilter === 'yape' ? 'selected' : ''}>Solo Yape</option>
+                      <option value="plin" ${state.revMethodFilter === 'plin' ? 'selected' : ''}>Solo Plin</option>
+                      <option value="card" ${state.revMethodFilter === 'card' ? 'selected' : ''}>Solo Tarjeta</option>
+                    </select>
+                    ${(state.revMonthFilter || state.revMethodFilter) ? `<button onclick="state.revMonthFilter=''; state.revMethodFilter=''; render()" class="px-2.5 py-1 rounded-lg text-xs font-bold border border-[var(--border)] cursor-pointer">Limpiar</button>` : ''}
+                  </div>
+                </div>
+                ${filteredPayments.length === 0 ? `<div class="p-6 text-center text-xs text-[var(--muted-foreground)]">Sin pagos para este filtro.</div>` :
+                  filteredPayments.map((p, idx) => `
+                    <div class="px-4 py-3 flex flex-wrap justify-between items-center gap-2 text-xs ${idx > 0 ? 'border-t border-[var(--border)]' : ''}">
+                      <div>
+                        <div class="font-bold">${esc(p.restaurant_name)} <span class="ml-1 px-2 py-0.5 rounded-full text-[10px] bg-[var(--secondary)]">${p.months === 12 ? '1 Año' : p.months === 3 ? '3 Meses' : '1 Mes'}</span></div>
+                        <div class="text-[var(--muted-foreground)] mt-0.5">${esc(p.created_at)} · <strong>${esc(p.method)}</strong> · Ref: ${esc(p.reference)} · Vigencia: ${esc(p.period_start)} → ${esc(p.period_end)}</div>
+                      </div>
+                      <div class="font-extrabold text-sm tabular text-emerald-600">S/ ${Number(p.amount).toFixed(2)}</div>
+                    </div>
+                  `).join('')
+                }
+              </div>
+            </div>
+          ` : ''}
+
+          <!-- TAB 3: CONFIGURE OFFERS (1M / 3M / 1Y) & YAPE / PLIN -->
+          ${state.superTab === 'plans' ? `
+            <form onsubmit="savePlansConfig(event)" class="space-y-4">
+              <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-5 space-y-4">
+                <div>
+                  <h2 class="font-bold text-lg">🏷️ Configurar Costos de Planes y Ofertas</h2>
+                  <p class="text-xs text-[var(--muted-foreground)] mt-0.5">Modifica libremente el precio de 1 mes, 3 meses y 1 año. Los cambios se reflejan al instante en la pestaña <strong>Mi Suscripción</strong> de todos los restaurantes.</p>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div class="p-4 rounded-xl bg-[var(--background)] border border-[var(--border)] space-y-2">
+                    <div class="font-bold text-xs">Plan Mensual (1 mes)</div>
+                    <input type="number" step="1" min="0" value="${esc(pd.plan_1m_price)}" oninput="updatePlansDraft('plan_1m_price', this.value)" class="w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--card)] text-base font-extrabold tabular" required />
+                    <div class="text-[11px] text-[var(--muted-foreground)]">S/ por 30 días</div>
+                  </div>
+                  <div class="p-4 rounded-xl bg-[var(--background)] border-2 border-teal-700/60 space-y-2">
+                    <div class="font-bold text-xs">Oferta Trimestral (3 meses)</div>
+                    <input type="number" step="1" min="0" value="${esc(pd.plan_3m_price)}" oninput="updatePlansDraft('plan_3m_price', this.value)" class="w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--card)] text-base font-extrabold tabular" required />
+                    <div class="text-[11px] font-bold text-emerald-600">${save3m > 0 ? `Ahorro visible: S/ ${save3m.toFixed(0)} (+90 días)` : '+90 días'}</div>
+                  </div>
+                  <div class="p-4 rounded-xl bg-[var(--background)] border-2 border-emerald-600/60 space-y-2">
+                    <div class="font-bold text-xs">Oferta Anual (1 año)</div>
+                    <input type="number" step="1" min="0" value="${esc(pd.plan_12m_price)}" oninput="updatePlansDraft('plan_12m_price', this.value)" class="w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--card)] text-base font-extrabold tabular" required />
+                    <div class="text-[11px] font-bold text-emerald-600">${save12m > 0 ? `Ahorro visible: S/ ${save12m.toFixed(0)} (+365 días)` : '+365 días'}</div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-5 space-y-3">
+                <h3 class="font-bold text-base">💜💚 Datos de Yape y Plin para cobrar suscripciones</h3>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div><label class="block text-xs font-semibold text-[var(--muted-foreground)] mb-1">Número Yape</label><input value="${esc(pd.yape_number)}" oninput="updatePlansDraft('yape_number', this.value)" class="w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-sm" /></div>
+                  <div><label class="block text-xs font-semibold text-[var(--muted-foreground)] mb-1">Número Plin</label><input value="${esc(pd.plin_number)}" oninput="updatePlansDraft('plin_number', this.value)" class="w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-sm" /></div>
+                  <div><label class="block text-xs font-semibold text-[var(--muted-foreground)] mb-1">Nombre del titular</label><input value="${esc(pd.wallet_holder)}" oninput="updatePlansDraft('wallet_holder', this.value)" class="w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-sm" /></div>
+                  <div><label class="block text-xs font-semibold text-[var(--muted-foreground)] mb-1">WhatsApp para constancias (con 51)</label><input value="${esc(pd.support_whatsapp)}" oninput="updatePlansDraft('support_whatsapp', this.value)" class="w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-sm" /></div>
+                </div>
+                <button type="submit" class="w-full py-3 rounded-xl font-bold text-sm bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer">Guardar ofertas y configuración Yape / Plin</button>
+              </div>
+            </form>
+          ` : ''}
+
+          ${state.newTenantOpen ? `
+            <div class="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4" onclick="closeNewTenant()">
+              <form onsubmit="createTenant(event)" class="bg-[var(--card)] text-[var(--foreground)] w-full max-w-md rounded-2xl p-5 space-y-3 border border-[var(--border)] shadow-2xl" onclick="event.stopPropagation()">
+                <div class="flex justify-between items-center"><h2 class="font-bold text-base">Nuevo Restaurante</h2><button type="button" onclick="closeNewTenant()" class="font-bold cursor-pointer">✕</button></div>
+                <input value="${esc(state.tenantDraft.name)}" oninput="updateTenantDraft('name', this.value)" placeholder="Nombre comercial *" class="w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-sm" required />
+                <div class="grid grid-cols-2 gap-2">
+                  <input value="${esc(state.tenantDraft.custom_domain)}" oninput="updateTenantDraft('custom_domain', this.value)" placeholder="Dominio propio (opcional)" class="px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-sm" />
+                  <input type="number" min="0" value="${esc(state.tenantDraft.monthly_fee || '60')}" oninput="updateTenantDraft('monthly_fee', this.value)" placeholder="Tarifa mensual S/ (60)" class="px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-sm" />
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                  <input type="email" value="${esc(state.tenantDraft.admin_email)}" oninput="updateTenantDraft('admin_email', this.value)" placeholder="Correo del dueño *" class="px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-sm" required />
+                  <input value="${esc(state.tenantDraft.admin_password)}" oninput="updateTenantDraft('admin_password', this.value)" placeholder="Contraseña inicial *" class="px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-sm" required />
+                </div>
+                <button type="submit" class="w-full py-3 rounded-xl font-bold text-sm bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer">Crear restaurante (30 días incluidos)</button>
+              </form>
+            </div>
+          ` : ''}
+        </div>
+      `;
+    }
+
+    function renderSelfSignup() {
+      const pb = getBillingConfig();
+      const d = state.signupDraft;
+      const p1 = pb.plan_1m_price, p3 = pb.plan_3m_price, p12 = pb.plan_12m_price;
+      const save3 = Math.max(0, p1 * 3 - p3), save12 = Math.max(0, p1 * 12 - p12);
+      const selPrice = d.plan_months === 12 ? p12 : d.plan_months === 3 ? p3 : p1;
+
+      if (state.signupResult) {
+        const res = state.signupResult;
+        return `
+          <div class="max-w-lg mx-auto w-full p-4">
+            <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-6 text-center space-y-4">
+              <div class="text-4xl">${res.activated ? '🎉' : '⏳'}</div>
+              <h1 class="text-xl font-bold">${res.activated ? '¡Tu carta digital ya está activa!' : '¡Registro completado! Pago en verificación'}</h1>
+              <p class="text-xs text-[var(--muted-foreground)]">
+                ${res.activated
+                  ? `Tu pago con ${esc(res.method)} (S/ ${res.amount.toFixed(2)}) activó tu web hasta ${esc(res.periodEnd)}.`
+                  : `Tu pago ${esc(res.method)} (S/ ${res.amount.toFixed(2)}) llegó a la bandeja de verificación del Super-Admin para evitar activaciones sin pago. Ya puedes entrar a tu Panel a subir tus platos y fotos mientras se aprueba.`}
+              </p>
+              <div class="p-3 rounded-xl bg-[var(--background)] border border-[var(--border)] text-xs text-left space-y-1">
+                <div>Web: <strong>https://${esc(res.host)}</strong></div>
+                <div>Estado: <strong class="${res.activated ? 'text-emerald-600' : 'text-amber-600'}">${res.activated ? 'Activo' : 'Pendiente de aprobación Yape/Plin'}</strong></div>
+              </div>
+              <div class="space-y-2">
+                <button onclick="setView('panel')" class="w-full py-2.5 rounded-xl font-bold text-xs bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer">Entrar a mi Panel para subir platos y precios →</button>
+                ${!res.activated ? `<button onclick="setView('control')" class="w-full py-2.5 rounded-xl font-bold text-xs border border-amber-500/40 bg-amber-500/10 text-amber-700 cursor-pointer">🛡️ Ir a Super-Admin para aprobar este Yape/Plin</button>` : `<button onclick="selectRestaurant('${res.id}')" class="w-full py-2.5 rounded-xl font-bold text-xs border border-[var(--border)] bg-[var(--background)] cursor-pointer">👁️ Ver mi carta pública ahora</button>`}
+                <button onclick="resetSignupWizard()" class="text-xs font-semibold text-[var(--muted-foreground)] underline cursor-pointer">Registrar otro restaurante</button>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      // COMMERCIAL MARKETING LANDING PAGE (SHOWN FIRST BEFORE THE SIGNUP PANEL!)
+      if (!state.signupWizardOpen) {
+        const demoRest = state.db.restaurants.find(r => r.id === state.landingDemoKey) || state.db.restaurants[0];
+        const sampleDishes = (demoRest.dishes || []).slice(0, 2);
+        return `
+          <div class="max-w-5xl mx-auto w-full p-4 sm:p-6 space-y-10 pb-16">
+            <!-- 1. COMMERCIAL HERO + LIVE MOBILE EXAMPLE -->
+            <section class="grid grid-cols-1 md:grid-cols-12 gap-7 items-center pt-2">
+              <div class="md:col-span-7 space-y-4">
+                <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-teal-500/10 text-teal-700">
+                  ✨ Hecho para restaurantes, cevicherías, pollerías y cafés en Perú
+                </span>
+                <h1 class="text-2xl sm:text-4xl font-extrabold leading-tight tracking-tight">
+                  Tu Carta Digital QR y Pedidos por WhatsApp — <span class="text-teal-700">sin comisiones por venta</span>
+                </h1>
+                <p class="text-sm text-[var(--muted-foreground)] leading-relaxed">
+                  Deja de regalar el 25% o 30% de cada pedido a las apps de delivery. Tus clientes escanean tu QR en mesa o entran desde tu Instagram, eligen sus platos y te llega el pedido ordenado directo a tu WhatsApp.
+                </p>
+                <div class="flex flex-wrap gap-2.5 pt-1">
+                  <button onclick="openSignupWizard()" class="px-5 py-3 rounded-xl font-extrabold text-sm bg-[var(--primary)] text-[var(--primary-foreground)] shadow-md cursor-pointer">
+                    Crear mi Carta Digital ahora →
+                  </button>
+                  <button onclick="openGooglePicker('signup')" class="px-4 py-3 rounded-xl font-bold text-xs bg-white text-stone-900 border border-stone-300 inline-flex items-center gap-2 cursor-pointer shadow-sm">
+                    <svg width="15" height="15" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
+                    Suscribirme con Google
+                  </button>
+                </div>
+                <div class="flex flex-wrap gap-2 text-[11px] font-semibold text-[var(--muted-foreground)] pt-1">
+                  <span class="px-2.5 py-1 rounded-full bg-[var(--card)] border border-[var(--border)]">✓ 0% comisiones</span>
+                  <span class="px-2.5 py-1 rounded-full bg-[var(--card)] border border-[var(--border)]">✓ Listo en 3 min</span>
+                  <span class="px-2.5 py-1 rounded-full bg-[var(--card)] border border-[var(--border)]">✓ Cobras por Yape / Plin</span>
+                  <span class="px-2.5 py-1 rounded-full bg-[var(--card)] border border-[var(--border)]">✓ Subdominio gratis</span>
+                </div>
+              </div>
+
+              <!-- Live Phone Preview -->
+              <div class="md:col-span-5 flex flex-col items-center gap-2.5">
+                <div class="flex gap-1.5">
+                  ${state.db.restaurants.slice(0, 2).map(r => `
+                    <button onclick="setLandingDemoKey('${r.id}')" class="px-3 py-1 rounded-full text-xs font-bold border cursor-pointer ${demoRest.id === r.id ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-transparent' : 'bg-[var(--card)] border-[var(--border)]'}">
+                      ${esc(r.name)}
+                    </button>
+                  `).join('')}
+                </div>
+                <div class="w-full max-w-[310px] bg-[var(--card)] border-[5px] border-stone-900 rounded-[30px] overflow-hidden shadow-2xl">
+                  <div class="bg-stone-900 text-stone-200 px-3 py-1.5 text-[10px] font-mono flex justify-between">
+                    <span>🔒 https://${esc(getPublicHost(demoRest))}</span>
+                    <span class="text-emerald-400">● Abierto</span>
+                  </div>
+                  <div class="relative h-24">
+                    <img src="${demoRest.cover}" alt="${esc(demoRest.name)}" class="w-full h-full object-cover" />
+                    <div class="absolute inset-0 bg-gradient-to-t from-black/80 to-transparent"></div>
+                    <div class="absolute left-3 bottom-2 text-white">
+                      <div class="font-extrabold text-sm leading-tight">${esc(demoRest.name)}</div>
+                      <div class="text-[10px] opacity-90">Delivery · Recojo · QR en Mesa</div>
+                    </div>
+                  </div>
+                  <div class="p-2.5 space-y-2">
+                    ${sampleDishes.map(dish => `
+                      <div class="flex items-center gap-2 p-2 rounded-xl bg-[var(--background)] border border-[var(--border)]">
+                        <img src="${dish.image_url}" alt="" class="w-11 h-11 rounded-lg object-cover shrink-0" />
+                        <div class="min-w-0 flex-1">
+                          <div class="font-bold text-[11px] truncate">${esc(dish.name)}</div>
+                          <div class="font-extrabold text-xs tabular" style="color:${demoRest.primary_color}">${money(dish.price, demoRest.currency_symbol)}</div>
+                        </div>
+                        <span class="px-2 py-1 rounded-full text-[10px] font-bold text-white" style="background:${demoRest.primary_color}">+ Agregar</span>
+                      </div>
+                    `).join('')}
+                    <div class="p-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-[10px] text-emerald-700 leading-snug">
+                      <strong>💬 Te llega directo a tu WhatsApp:</strong><br/>
+                      "¡Hola ${esc(demoRest.name)}! 🛵 Delivery · 2x ${esc(sampleDishes[0]?.name || 'Plato')} · Dirección: Av. Pardo 520 · Pago: Yape"
+                    </div>
+                    <button onclick="selectRestaurant('${demoRest.id}')" class="w-full py-2 rounded-xl text-[11px] font-bold border border-[var(--border)] bg-[var(--background)] cursor-pointer">
+                      👁️ Probar esta carta completa en vivo
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <!-- 2. WHAT IT DOES FOR THE RESTAURANT -->
+            <section class="pt-6 border-t border-[var(--border)] space-y-5">
+              <div class="text-center max-w-xl mx-auto space-y-1">
+                <h2 class="text-xl sm:text-2xl font-extrabold">¿Cómo le sirve a tu restaurante todos los días?</h2>
+                <p class="text-xs sm:text-sm text-[var(--muted-foreground)]">Todo en un solo enlace pensado para celulares, sin perder margen ni tiempo respondiendo precios uno por uno.</p>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3.5">
+                ${[
+                  ['💬', 'Pedidos listos en tu WhatsApp', 'El cliente elige platos, cantidades y si es Delivery llena su nombre y dirección exacta antes de enviarte el mensaje.'],
+                  ['⚡', 'Cambia precios y "Agotado" en 5 seg', 'Desde tu celular subes fotos, actualizas precios o apagas platos agotados al instante. Cero gastos de imprenta.'],
+                  ['📷', 'QR general y QR por cada mesa', 'Descarga tus códigos QR listos para imprimir. Si escanean en Mesa 5, el pedido te llega marcado como "Mesa 5".'],
+                  ['📱', 'Carta, Reservas, Ubicación y Redes', 'Tus clientes ven tu carta, reservan mesa, abren Google Maps/Waze, te escriben consultas y siguen tu Instagram/TikTok.'],
+                  ['📊', 'Historial de compras por día', 'Revisa el resumen de tus pedidos diarios por Delivery, Recojo o Mesa y descárgalo en Excel/CSV.'],
+                  ['🌐', 'Subdominio gratis o dominio propio', 'Empieza hoy con tulocal.cartaqr.pe incluido, y cuando quieras conecta tu propio dominio (.pe o .com).'],
+                ].map(([ico, title, desc]) => `
+                  <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 space-y-1.5">
+                    <div class="text-2xl">${ico}</div>
+                    <h3 class="font-bold text-sm">${title}</h3>
+                    <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">${desc}</p>
+                  </div>
+                `).join('')}
+              </div>
+            </section>
+
+            <!-- 3. HOW IT WORKS IN 3 STEPS -->
+            <section class="pt-6 border-t border-[var(--border)] space-y-5">
+              <div class="text-center max-w-xl mx-auto space-y-1">
+                <h2 class="text-xl sm:text-2xl font-extrabold">Así de fácil funciona</h2>
+                <p class="text-xs sm:text-sm text-[var(--muted-foreground)]">Sin técnicos ni esperas: en minutos ya tienes tu web lista para recibir pedidos.</p>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                ${[
+                  ['1', 'Regístrate con Google o correo', 'Llenas los datos de tu local, subes tu foto de portada/banner y eliges el color de tu marca.'],
+                  ['2', 'Elige tu plan con Yape, Plin o Tarjeta', 'Tarifa plana transparente (mensual, trimestral o anual) sin comisiones por pedido.'],
+                  ['3', 'Sube tus platos y comparte tu QR', 'Cargas tu carta desde tu celular, imprimes tus QR de mesa y pegas tu link en Instagram y WhatsApp.'],
+                ].map(([n, t, dsc]) => `
+                  <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 space-y-2">
+                    <div class="w-8 h-8 rounded-full bg-[var(--primary)] text-[var(--primary-foreground)] font-extrabold text-sm flex items-center justify-center">${n}</div>
+                    <h3 class="font-bold text-sm">${t}</h3>
+                    <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">${dsc}</p>
+                  </div>
+                `).join('')}
+              </div>
+            </section>
+
+            <!-- 4. LIVE PLANS & OFFERS -->
+            <section class="pt-6 border-t border-[var(--border)] space-y-5">
+              <div class="text-center max-w-xl mx-auto space-y-1">
+                <h2 class="text-xl sm:text-2xl font-extrabold">Planes simples, sin comisiones por venta</h2>
+                <p class="text-xs sm:text-sm text-[var(--muted-foreground)]">Platos ilimitados, pedidos por WhatsApp, QR por mesa, reservas, historial de ventas y soporte.</p>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                ${[
+                  { m: 1, title: 'Plan Mensual', sub: '30 días completos', pr: p1, badge: '', featured: false },
+                  { m: 3, title: 'Oferta 3 Meses', sub: '90 días completos', pr: p3, badge: save3 > 0 ? `Ahorras S/ ${save3.toFixed(0)}` : 'Popular', featured: true },
+                  { m: 12, title: 'Oferta 1 Año', sub: '365 días completos', pr: p12, badge: save12 > 0 ? `Ahorras S/ ${save12.toFixed(0)}` : 'Mejor valor', featured: false },
+                ].map(pl => `
+                  <div class="bg-[var(--card)] rounded-2xl p-5 flex flex-col gap-3 ${pl.featured ? 'border-2 border-teal-700 shadow-lg' : 'border border-[var(--border)]'}">
+                    <div class="flex justify-between items-center gap-2">
+                      <strong class="text-base">${pl.title}</strong>
+                      ${pl.badge ? `<span class="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-500/15 text-emerald-700">${pl.badge}</span>` : ''}
+                    </div>
+                    <div>
+                      <span class="text-3xl font-extrabold tabular text-teal-700">S/ ${pl.pr.toFixed(0)}</span>
+                      <span class="text-xs text-[var(--muted-foreground)]"> / ${pl.sub}</span>
+                    </div>
+                    <ul class="text-xs text-[var(--muted-foreground)] space-y-1.5 flex-1">
+                      <li>✓ 0% comisiones por pedido</li>
+                      <li>✓ Platos, fotos y categorías ilimitadas</li>
+                      <li>✓ Delivery, Recojo, QR Mesa y Reservas</li>
+                      <li>✓ Subdominio gratis o dominio propio</li>
+                    </ul>
+                    <button onclick="openSignupWizard(${pl.m})" class="w-full py-2.5 rounded-xl font-bold text-xs cursor-pointer ${pl.featured ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'border border-[var(--border)] bg-[var(--background)]'}">
+                      Elegir ${pl.title} →
+                    </button>
+                  </div>
+                `).join('')}
+              </div>
+              <div class="text-center text-xs text-[var(--muted-foreground)]">
+                Pagos con <strong>💜 Yape</strong>, <strong>💚 Plin</strong> y <strong>💳 Tarjeta</strong> · Sin contratos amarrados.
+              </div>
+            </section>
+
+            <!-- 5. CLOSING INVITATION CTA -->
+            <section class="rounded-3xl p-6 sm:p-8 text-center text-white space-y-3 shadow-xl" style="background:#0F5C5C">
+              <h2 class="text-xl sm:text-2xl font-extrabold">¿Listo para recibir pedidos directos por WhatsApp hoy?</h2>
+              <p class="text-xs sm:text-sm opacity-90 max-w-lg mx-auto">Abre el registro ahora, conecta tu Google o correo, sube la foto de tu local y empieza a vender sin comisiones.</p>
+              <button onclick="openSignupWizard()" class="px-6 py-3 rounded-xl font-extrabold text-sm bg-white text-teal-900 cursor-pointer shadow-md">
+                ✨ Suscribir mi Restaurante ahora →
+              </button>
+            </section>
+          </div>
+        `;
+      }
+
+      return `
+        <div class="max-w-xl mx-auto w-full p-4 space-y-4">
+          <div class="flex items-center justify-between gap-2">
+            <button type="button" onclick="closeSignupWizard()" class="px-3 py-1.5 rounded-xl text-xs font-bold border border-[var(--border)] bg-[var(--card)] cursor-pointer">← Volver a la página comercial</button>
+            <button type="button" onclick="setView('panel')" class="text-xs font-bold text-[var(--muted-foreground)] underline cursor-pointer">Ya tengo cuenta</button>
+          </div>
+
+          <div class="text-center space-y-1">
+            <span class="inline-block px-3 py-1 rounded-full text-[11px] font-bold bg-teal-500/10 text-teal-700">Registro autónomo · 3 pasos rápidos</span>
+            <h1 class="text-xl font-bold">Crea tu Carta Digital QR en 3 minutos</h1>
+            <p class="text-xs text-[var(--muted-foreground)]">Registra tu local, sube tu foto banner, elige tu oferta (1 mes, 3 meses o 1 año) y paga para activar.</p>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2 text-center text-xs font-bold">
+            ${[[1, '1. Datos y Cuenta'], [2, '2. Banner y Marca'], [3, '3. Plan y Pago']].map(([n, lbl]) => `
+              <div class="py-2 px-2 rounded-xl border ${state.signupStep === n ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-transparent' : state.signupStep > n ? 'bg-emerald-500/15 text-emerald-700 border-emerald-500/30' : 'bg-[var(--card)] text-[var(--muted-foreground)] border-[var(--border)]'}">${lbl}</div>
+            `).join('')}
+          </div>
+
+          <form onsubmit="submitSelfSignup(event)" class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-5 space-y-3.5">
+            ${state.signupStep === 1 ? `
+              <h2 class="font-bold text-sm">1. Datos de tu restaurante y tu acceso privado</h2>
+              ${d.google_connected ? `
+                <div class="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/35 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div>
+                    <div class="font-bold text-emerald-700">✓ Conectado con Google: ${esc(d.admin_email)}</div>
+                    <div class="text-[11px] text-[var(--muted-foreground)]">Siempre podrás entrar a tu panel con Google (sin recordar contraseñas). Solo llena los datos de tu local.</div>
+                  </div>
+                  <button type="button" onclick="disconnectGoogleSignup()" class="px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--card)] text-[11px] font-bold cursor-pointer">Cambiar cuenta</button>
+                </div>
+              ` : `
+                <button type="button" onclick="openGooglePicker('signup')" class="w-full py-2.5 px-3 rounded-xl font-bold text-xs bg-white text-stone-900 border border-stone-300 flex items-center justify-center gap-2 cursor-pointer shadow-sm">
+                  <svg width="16" height="16" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
+                  Suscribirse con Google (sin contraseña)
+                </button>
+                <div class="flex items-center gap-2 text-[11px] text-[var(--muted-foreground)]">
+                  <span class="flex-1 h-px bg-[var(--border)]"></span><span>o regístrate con correo y contraseña</span><span class="flex-1 h-px bg-[var(--border)]"></span>
+                </div>
+              `}
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div><label class="block text-[11px] font-semibold text-[var(--muted-foreground)] mb-1">Nombre comercial *</label><input value="${esc(d.name)}" oninput="updateSignupDraft('name', this.value)" placeholder="Ej. Cevichería El Pacífico" class="w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs" required /></div>
+                <div><label class="block text-[11px] font-semibold text-[var(--muted-foreground)] mb-1">Subdominio gratis incluido *</label><input value="${esc(d.slug)}" oninput="updateSignupDraft('slug', this.value)" placeholder="el-pacifico" class="w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs" required /><div class="text-[10px] text-[var(--muted-foreground)] mt-0.5">https://${esc(d.slug || 'tu-local')}.cartaqr.pe</div></div>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div><label class="block text-[11px] font-semibold text-[var(--muted-foreground)] mb-1">WhatsApp de pedidos (+51) *</label><input value="${esc(d.whatsapp_orders)}" oninput="updateSignupDraft('whatsapp_orders', this.value)" placeholder="987654321" class="w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs" required /></div>
+                <div><label class="block text-[11px] font-semibold text-[var(--muted-foreground)] mb-1">Distrito / Ciudad</label><input value="${esc(d.district)}" oninput="updateSignupDraft('district', this.value)" class="w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs" /></div>
+              </div>
+              <div><label class="block text-[11px] font-semibold text-[var(--muted-foreground)] mb-1">Dominio propio (opcional — vacío usa subdominio gratis)</label><input value="${esc(d.custom_domain)}" oninput="updateSignupDraft('custom_domain', this.value)" placeholder="Ej. elpacifico.pe" class="w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs" /></div>
+              ${!d.google_connected ? `
+                <div class="p-3 rounded-xl bg-[var(--background)] border border-[var(--border)] space-y-2">
+                  <div class="text-[11px] font-bold">🔐 Tu cuenta de dueño (OWASP ASVS: mín. 8 caracteres)</div>
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input type="email" value="${esc(d.admin_email)}" oninput="updateSignupDraft('admin_email', this.value)" placeholder="Correo administrador *" class="w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--card)] text-xs" required />
+                    <input type="password" value="${esc(d.admin_password)}" oninput="updateSignupDraft('admin_password', this.value)" placeholder="Contraseña (mín. 8 caract.) *" class="w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--card)] text-xs" required />
+                  </div>
+                </div>
+              ` : ''}
+              ${state.signupError ? `<div class="p-2.5 rounded-xl bg-red-500/10 border border-red-500/30 text-red-500 text-xs font-semibold">${esc(state.signupError)}</div>` : ''}
+              <button type="button" onclick="setSignupStep(2)" class="w-full py-2.5 rounded-xl font-bold text-xs bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer">Siguiente: Subir foto banner y marca →</button>
+            ` : ''}
+
+            ${state.signupStep === 2 ? `
+              <h2 class="font-bold text-sm">2. Sube tu foto de portada / banner y elige tu color</h2>
+              <div class="space-y-2">
+                ${d.cover ? `<img src="${d.cover}" alt="Preview banner" class="w-full h-32 object-cover rounded-xl border border-[var(--border)]" />` : ''}
+                <label class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold border border-[var(--border)] bg-[var(--background)] cursor-pointer">
+                  📷 Subir foto del local / banner principal
+                  <input type="file" accept="image/*" onchange="handleSignupCoverFile(this)" class="hidden" />
+                </label>
+                ${state.signupCoverInfo ? `<div class="text-xs text-emerald-600 font-semibold">✓ ${esc(state.signupCoverInfo)}</div>` : ''}
+              </div>
+              <div class="grid grid-cols-2 gap-2.5">
+                <div><label class="block text-[11px] font-semibold text-[var(--muted-foreground)] mb-1">Color de marca</label><input type="color" value="${esc(d.primary_color)}" oninput="updateSignupDraft('primary_color', this.value)" class="w-full h-10 rounded-xl border border-[var(--border)] cursor-pointer" /></div>
+                <div><label class="block text-[11px] font-semibold text-[var(--muted-foreground)] mb-1">Dirección del local</label><input value="${esc(d.address)}" oninput="updateSignupDraft('address', this.value)" placeholder="Av. Larco 450, Miraflores" class="w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs" /></div>
+              </div>
+              <div class="flex gap-2">
+                <button type="button" onclick="setSignupStep(1)" class="px-4 py-2.5 rounded-xl font-bold text-xs border border-[var(--border)] bg-[var(--background)] cursor-pointer">← Atrás</button>
+                <button type="button" onclick="setSignupStep(3)" class="flex-1 py-2.5 rounded-xl font-bold text-xs bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer">Siguiente: Elegir plan y pagar →</button>
+              </div>
+            ` : ''}
+
+            ${state.signupStep === 3 ? `
+              <h2 class="font-bold text-sm">3. Elige tu plan y activa tu carta digital</h2>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                ${[
+                  { m: 1, t: '1 Mes', pr: p1, badge: '' },
+                  { m: 3, t: '3 Meses', pr: p3, badge: save3 > 0 ? `Ahorra S/ ${save3.toFixed(0)}` : 'Oferta' },
+                  { m: 12, t: '1 Año', pr: p12, badge: save12 > 0 ? `Ahorra S/ ${save12.toFixed(0)}` : 'Anual' },
+                ].map(pl => `
+                  <button type="button" onclick="setSignupPlan(${pl.m})" class="p-3 rounded-xl border-2 text-left cursor-pointer ${d.plan_months === pl.m ? 'border-teal-700 bg-teal-500/10' : 'border-[var(--border)] bg-[var(--background)]'}">
+                    <div class="flex justify-between items-center gap-1"><span class="font-bold text-xs">${pl.t}</span>${pl.badge ? `<span class="px-1.5 py-0.5 rounded-full text-[9px] font-extrabold bg-emerald-500/15 text-emerald-600">${pl.badge}</span>` : ''}</div>
+                    <div class="text-lg font-extrabold tabular text-teal-700 mt-1">S/ ${pl.pr.toFixed(0)}</div>
+                  </button>
+                `).join('')}
+              </div>
+
+              <div class="flex flex-wrap gap-2">
+                ${[['Yape', '💜 Yape'], ['Plin', '💚 Plin'], ['Tarjeta / Mercado Pago', '💳 Tarjeta (activación inmediata)']].map(([m, lbl]) => `
+                  <button type="button" onclick="setSignupPayMethod('${m}')" class="px-3 py-1.5 rounded-xl text-xs font-bold border cursor-pointer ${d.payment_method === m ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-transparent' : 'bg-[var(--background)] border-[var(--border)]'}">${lbl}</button>
+                `).join('')}
+              </div>
+
+              ${(d.payment_method === 'Yape' || d.payment_method === 'Plin') ? `
+                <div class="p-3.5 rounded-xl border space-y-2 ${d.payment_method === 'Yape' ? 'bg-purple-500/10 border-purple-500/30' : 'bg-emerald-500/10 border-emerald-500/30'}">
+                  <div class="text-xs font-bold">Transfiere <strong>S/ ${selPrice.toFixed(2)}</strong> vía ${d.payment_method} al <strong>${esc(d.payment_method === 'Yape' ? pb.yape_number : pb.plin_number)}</strong> (${esc(pb.wallet_holder)})</div>
+                  <input value="${esc(d.payment_reference)}" oninput="updateSignupDraft('payment_reference', this.value)" placeholder="N° de operación ${d.payment_method} * (ej. 482910)" class="w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--card)] text-xs" required />
+                  <div class="text-[11px] text-[var(--muted-foreground)]">Al completar, entras a tu panel a subir platos y tu pago queda en la bandeja del Super-Admin para aprobación segura.</div>
+                </div>
+              ` : `
+                <div class="p-3.5 rounded-xl bg-[var(--background)] border border-[var(--border)] text-xs text-[var(--muted-foreground)]">
+                  Pago en línea vía Mercado Pago Perú / Culqi por <strong>S/ ${selPrice.toFixed(2)}</strong> con activación automática inmediata.
+                </div>
+              `}
+
+              ${state.signupError ? `<div class="p-2.5 rounded-xl bg-red-500/10 border border-red-500/30 text-red-500 text-xs font-semibold">${esc(state.signupError)}</div>` : ''}
+
+              <div class="flex gap-2">
+                <button type="button" onclick="setSignupStep(2)" class="px-4 py-2.5 rounded-xl font-bold text-xs border border-[var(--border)] bg-[var(--background)] cursor-pointer">← Atrás</button>
+                <button type="submit" class="flex-1 py-2.5 rounded-xl font-bold text-xs bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer">Completar suscripción (S/ ${selPrice.toFixed(2)})</button>
+              </div>
+            ` : ''}
+          </form>
+        </div>
+      `;
+    }
+
+    function renderGooglePickerModal() {
+      if (!state.googleModalOpen) return '';
+      const linkedRests = state.db.restaurants.filter(r => r.google_linked);
+      return `
+        <div class="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4" onclick="closeGooglePicker()">
+          <div class="bg-[var(--card)] text-[var(--foreground)] w-full max-w-sm rounded-2xl p-5 space-y-3 border border-[var(--border)] shadow-2xl" onclick="event.stopPropagation()">
+            <div class="flex justify-between items-center">
+              <div class="font-bold text-sm">Elegir cuenta de Google</div>
+              <button type="button" onclick="closeGooglePicker()" class="font-bold cursor-pointer">✕</button>
+            </div>
+            <p class="text-[11px] text-[var(--muted-foreground)]">Simulador del selector oficial de Google (en producción usa tu <code>GOOGLE_CLIENT_ID</code>).</p>
+            <div class="space-y-1.5">
+              <button type="button" onclick="pickGoogleAccount('cevicheria.nueva@gmail.com')" class="w-full text-left px-3 py-2.5 rounded-xl border border-[var(--border)] bg-[var(--background)] hover:border-teal-600 text-xs cursor-pointer">
+                <div class="font-bold">✨ cevicheria.nueva@gmail.com</div>
+                <div class="text-[10px] text-[var(--muted-foreground)]">Cuenta nueva (te pedirá los datos de tu local y pago)</div>
+              </button>
+              ${linkedRests.map(r => `
+                <button type="button" onclick="pickGoogleAccount('${esc(r.admin_email)}')" class="w-full text-left px-3 py-2.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 text-xs cursor-pointer">
+                  <div class="font-bold">✓ ${esc(r.admin_email)}</div>
+                  <div class="text-[10px] text-emerald-700">Ya vinculado a ${esc(r.name)} (entra directo a su panel)</div>
+                </button>
+              `).join('')}
+            </div>
+            <div class="pt-2 border-t border-[var(--border)] flex gap-1.5">
+              <input type="email" value="${esc(state.googleCustomEmail)}" oninput="updateGoogleCustomEmail(this.value)" placeholder="O escribe tu correo @gmail.com" class="flex-1 px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] text-xs" />
+              <button type="button" onclick="pickGoogleAccount(state.googleCustomEmail)" class="px-3 py-2 rounded-xl font-bold text-xs bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer">Usar</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function render() {
+      const root = document.getElementById('app');
+      root.innerHTML = `
+        ${renderTopToolbar()}
+        ${state.toast ? `<div class="fixed top-24 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-stone-900 text-white text-xs font-bold shadow-lg">${esc(state.toast)}</div>` : ''}
+        ${state.viewMode === 'store' ? renderStorefront() : state.viewMode === 'signup' ? renderSelfSignup() : state.viewMode === 'panel' ? renderAdmin() : renderSuperAdmin()}
+        ${renderGooglePickerModal()}
+      `;
+    }
+
+    render();
+  </script>
+</body>
+</html>
