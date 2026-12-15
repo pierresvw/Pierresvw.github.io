@@ -42,8 +42,16 @@
   <div id="app" class="min-h-screen flex flex-col"></div>
 
   <script>
-    const STORE_KEY = 'cartaqr_interactive_demo_v5';
+    const STORE_KEY = 'cartaqr_interactive_demo_v6';
     const PROFILE_KEY = 'cartaqr_demo_customer_v1';
+
+    // Configura aquí tu banner promocional grande y tu video de impacto cuando los subas
+    const PROMO_MEDIA_CONFIG = {
+      bannerImageUrl: '', // Ej. './images/banner-promo.jpg' (recomendado 1400x420 px)
+      bannerAlt: 'CartaQR Perú — Banner Promocional',
+      videoUrl: '', // Ej. './videos/promo-cartaqr.mp4' o URL embed de YouTube/Vimeo
+      videoPosterUrl: './images/cover-puerto-limeno.jpg',
+    };
 
     function makeFoodArt(bg1, bg2, accent, emoji, label) {
       const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 320">
@@ -157,9 +165,46 @@
             { id: 'd_p6', category_id: 'c_p3', name: 'Suspiro a la Limeña', description: 'Manjar blanco artesanal de olla con merengue italiano al oporto y canela.', price: 20.0, is_available: true, is_featured: false, image_url: './images/dish-suspiro.jpg' },
           ],
           orders: [
-            { id: 'ord_p1', date: todayStr, time: '13:15', order_type: 'delivery', customer_name: 'Andrea Quispe Rojas', address: 'Av. Pardo 520, Dpto 401, Miraflores', payment_method: 'Yape / Plin', items_summary: '2x Ceviche Clásico, 1x Jarra Chicha Morada', estimated_total: 106.0 },
-            { id: 'ord_p2', date: todayStr, time: '14:05', order_type: 'dine_in', customer_name: 'Mesa 4', address: '', payment_method: 'En mesa', items_summary: '1x Arroz con Mariscos, 1x Causa Limeña', estimated_total: 74.0 },
-            { id: 'ord_p3', date: yesterdayDate, time: '13:40', order_type: 'pickup', customer_name: 'Jorge Salazar', address: '', payment_method: 'Tarjeta / POS', items_summary: '1x Lomo Saltado, 1x Suspiro a la Limeña', estimated_total: 68.0 },
+            {
+              id: 'ord_p1', date: todayStr, time: '13:15', order_type: 'delivery', status: 'pending',
+              customer_name: 'Andrea Quispe Rojas', address: 'Av. Pardo 520, Dpto 401, Miraflores', payment_method: 'Yape / Plin',
+              items_summary: '2x Ceviche Clásico de Pesca del Día, 1x Jarra de Chicha Morada (1 L)',
+              items: [
+                { dish_id: 'd_p1', name: 'Ceviche Clásico de Pesca del Día', price: 42.0, quantity: 2 },
+                { dish_id: 'd_p5', name: 'Jarra de Chicha Morada (1 L)', price: 22.0, quantity: 1 },
+              ],
+              notes: 'Poco picante', estimated_total: 106.0
+            },
+            {
+              id: 'ord_p2', date: todayStr, time: '14:05', order_type: 'dine_in', status: 'pending',
+              customer_name: 'Mesa 4', address: '', payment_method: 'En mesa',
+              items_summary: '1x Arroz con Mariscos Norteño, 1x Causa Limeña de Pollo y Palta',
+              items: [
+                { dish_id: 'd_p3', name: 'Arroz con Mariscos Norteño', price: 46.0, quantity: 1 },
+                { dish_id: 'd_p2', name: 'Causa Limeña de Pollo y Palta', price: 28.0, quantity: 1 },
+              ],
+              notes: '', estimated_total: 74.0
+            },
+            {
+              id: 'ord_p4', date: todayStr, time: '12:20', order_type: 'pickup', status: 'confirmed',
+              customer_name: 'Carlos Paredes', address: '', payment_method: 'Yape / Plin',
+              items_summary: '1x Lomo Saltado de la Casa, 1x Suspiro a la Limeña',
+              items: [
+                { dish_id: 'd_p4', name: 'Lomo Saltado de la Casa', price: 48.0, quantity: 1 },
+                { dish_id: 'd_p6', name: 'Suspiro a la Limeña', price: 20.0, quantity: 1 },
+              ],
+              notes: 'Pagado por Yape verificado', estimated_total: 68.0
+            },
+            {
+              id: 'ord_p3', date: yesterdayDate, time: '13:40', order_type: 'pickup', status: 'confirmed',
+              customer_name: 'Jorge Salazar', address: '', payment_method: 'Tarjeta / POS',
+              items_summary: '1x Lomo Saltado de la Casa, 1x Suspiro a la Limeña',
+              items: [
+                { dish_id: 'd_p4', name: 'Lomo Saltado de la Casa', price: 48.0, quantity: 1 },
+                { dish_id: 'd_p6', name: 'Suspiro a la Limeña', price: 20.0, quantity: 1 },
+              ],
+              notes: '', estimated_total: 68.0
+            },
           ],
           subscription_payments: [
             { id: 'pay_p2', created_at: addDays(todayStr, -5), months: 1, period_start: addDays(todayStr, -5), period_end: in25Days, amount: 60, method: 'Yape', reference: 'YAPE-882410' },
@@ -205,7 +250,16 @@
             { id: 'd_b4', category_id: 'c_b3', name: 'Jarra de Chicha Morada (1 L)', description: 'Receta casera bien helada con manzana y limón.', price: 20.0, is_available: true, is_featured: false, image_url: './images/dish-chicha-morada.jpg' },
           ],
           orders: [
-            { id: 'ord_b1', date: todayStr, time: '19:20', order_type: 'delivery', customer_name: 'Diego Torres', address: 'Av. Caminos del Inca 910, Surco', payment_method: 'Yape / Plin', items_summary: '1x Pollo Entero Familiar + Chicha 1L, 1x Anticuchos', estimated_total: 116.0 },
+            {
+              id: 'ord_b1', date: todayStr, time: '19:20', order_type: 'delivery', status: 'pending',
+              customer_name: 'Diego Torres', address: 'Av. Caminos del Inca 910, Surco', payment_method: 'Yape / Plin',
+              items_summary: '1x Pollo Entero Familiar + Chicha 1L, 1x Anticuchos de Corazón al Carbón',
+              items: [
+                { dish_id: 'd_b2', name: 'Pollo Entero Familiar + Chicha 1L', price: 84.0, quantity: 1 },
+                { dish_id: 'd_b3', name: 'Anticuchos de Corazón al Carbón', price: 32.0, quantity: 1 },
+              ],
+              notes: 'Con todas las cremas', estimated_total: 116.0
+            },
           ],
           subscription_payments: [
             { id: 'pay_b1', created_at: prevMonthDate, months: 3, period_start: prevMonthDate, period_end: in3Days, amount: 160, method: 'Plin', reference: 'PLIN-301920' },
@@ -300,7 +354,14 @@
       lastContactUrl: '',
       authSession: null,
       loginForm: { email: '', password: '', error: '' },
-      adminTab: 'dishes',
+      adminTab: 'active_orders',
+      activeOrderFilter: 'all',
+      editingOrderId: null,
+      orderEditDraft: null,
+      orderAddDishId: '',
+      shareModalOpen: false,
+      shareCopied: false,
+      promoVideoNotice: false,
       ownerPlanMonths: 1,
       ownerPayMethod: 'Yape',
       ownerPayRef: '',
@@ -483,10 +544,13 @@
       rest.orders.unshift({
         id: 'ord_' + Date.now(), date: now.toISOString().slice(0, 10), time: now.toTimeString().slice(0, 5),
         order_type: state.checkoutMode,
+        status: 'pending',
         customer_name: state.checkoutMode === 'dine_in' ? `Mesa ${f.tableNumber}` : f.fullName.trim(),
         address: state.checkoutMode === 'delivery' ? f.address.trim() : '',
         payment_method: state.checkoutMode === 'dine_in' ? 'En mesa' : f.paymentMethod,
         items_summary: items.map(i => `${i.qty}x ${i.dish.name}`).join(', '),
+        items: items.map(i => ({ dish_id: i.dish.id, name: i.dish.name, price: Number(i.dish.price), quantity: i.qty })),
+        notes: (f.generalNotes || '').trim(),
         estimated_total: subtotal,
       });
       saveData();
@@ -588,11 +652,138 @@
       return getRest(state.activeRestaurantId);
     }
     window.setAdminTab = (t) => { state.adminTab = t; render(); };
+    window.setActiveOrderFilter = (f) => { state.activeOrderFilter = f; render(); };
     window.setOrderDateFilter = (d) => { state.orderDateFilter = d; render(); };
+
+    // SHARE RESTAURANT (CUSTOMER STOREFRONT)
+    function getSharePayload(rest) {
+      const shareUrl = rest.custom_domain ? `https://${rest.custom_domain}` : window.location.href;
+      const shareText = `🍽️ Te recomiendo ${rest.name}${rest.tagline ? ' — ' + rest.tagline : ''}. Mira su carta digital y pide directo aquí:`;
+      return { shareUrl, shareText };
+    }
+    window.openShareModal = () => { state.shareCopied = false; state.shareModalOpen = true; render(); };
+    window.closeShareModal = () => { state.shareModalOpen = false; render(); };
+    window.triggerNativeShare = async () => {
+      const rest = getRest();
+      const { shareUrl, shareText } = getSharePayload(rest);
+      if (navigator.share) {
+        try {
+          await navigator.share({ title: `${rest.name} — Carta Digital`, text: shareText, url: shareUrl });
+          state.shareModalOpen = false; render(); return;
+        } catch (e) {}
+      }
+      state.shareModalOpen = true; render();
+    };
+    window.copyShareUrl = async () => {
+      const { shareUrl } = getSharePayload(getRest());
+      try { await navigator.clipboard.writeText(shareUrl); } catch (e) {}
+      state.shareCopied = true; render();
+      showToast('Enlace del restaurante copiado');
+    };
+    window.togglePromoVideoNotice = () => { state.promoVideoNotice = !state.promoVideoNotice; render(); };
+
+    // ACTIVE ORDERS: EDIT & CONFIRM / UNCONFIRM
+    function parseDemoOrderItems(ord, dishes) {
+      if (Array.isArray(ord.items) && ord.items.length > 0) {
+        return ord.items.map(it => ({ dish_id: it.dish_id, name: it.name, price: Number(it.price) || 0, quantity: Math.max(1, Number(it.quantity) || 1) }));
+      }
+      const sum = String(ord.items_summary || '').trim();
+      if (!sum) return [];
+      return sum.split(',').map(s => s.trim()).filter(Boolean).map(part => {
+        const m = part.match(/^(\d+)\s*x\s*(.+)$/i);
+        const qty = m ? Math.max(1, Number(m[1])) : 1;
+        const nm = (m ? m[2] : part).trim();
+        const found = (dishes || []).find(d => d.name.toLowerCase() === nm.toLowerCase() || d.name.toLowerCase().includes(nm.toLowerCase()) || nm.toLowerCase().includes(d.name.toLowerCase()));
+        return { dish_id: found?.id, name: found ? found.name : nm, price: found ? Number(found.price) : 0, quantity: qty };
+      });
+    }
+    window.setOrderStatus = (orderId, status) => {
+      const rest = getAdminRest();
+      const ord = (rest.orders || []).find(o => o.id === orderId);
+      if (!ord) return;
+      ord.status = status;
+      saveData();
+      showToast(
+        status === 'confirmed'
+          ? `✅ Orden de ${ord.customer_name} marcada como CONFIRMADA`
+          : status === 'unconfirmed'
+          ? `❌ Orden de ${ord.customer_name} marcada como NO CONFIRMADA`
+          : `⏳ Orden devuelta a PENDIENTE`
+      );
+    };
+    window.openEditOrder = (orderId) => {
+      const rest = getAdminRest();
+      const ord = (rest.orders || []).find(o => o.id === orderId);
+      if (!ord) return;
+      state.editingOrderId = orderId;
+      state.orderAddDishId = rest.dishes[0]?.id || '';
+      state.orderEditDraft = {
+        customer_name: ord.customer_name || '',
+        order_type: ord.order_type || 'delivery',
+        address: ord.address || '',
+        payment_method: ord.payment_method || 'Yape / Plin',
+        notes: ord.notes || '',
+        status: ord.status || 'pending',
+        items: parseDemoOrderItems(ord, rest.dishes),
+        manualSummary: ord.items_summary || '',
+        manualTotal: String(Number(ord.estimated_total || 0).toFixed(2)),
+      };
+      render();
+    };
+    window.closeEditOrder = () => { state.editingOrderId = null; state.orderEditDraft = null; render(); };
+    window.updateOrderDraftField = (k, v) => { if (state.orderEditDraft) state.orderEditDraft[k] = v; };
+    window.setOrderAddDishId = (id) => { state.orderAddDishId = id; };
+    window.addDishToOrderDraft = () => {
+      if (!state.orderEditDraft) return;
+      const rest = getAdminRest();
+      const dish = rest.dishes.find(d => d.id === state.orderAddDishId) || rest.dishes[0];
+      if (!dish) return;
+      const idx = state.orderEditDraft.items.findIndex(it => (it.dish_id && it.dish_id === dish.id) || it.name.toLowerCase() === dish.name.toLowerCase());
+      if (idx !== -1) state.orderEditDraft.items[idx].quantity += 1;
+      else state.orderEditDraft.items.push({ dish_id: dish.id, name: dish.name, price: Number(dish.price), quantity: 1 });
+      render();
+    };
+    window.changeOrderDraftQty = (idx, delta) => {
+      if (!state.orderEditDraft || !state.orderEditDraft.items[idx]) return;
+      const q = state.orderEditDraft.items[idx].quantity + delta;
+      if (q <= 0) state.orderEditDraft.items.splice(idx, 1);
+      else state.orderEditDraft.items[idx].quantity = q;
+      render();
+    };
+    window.removeOrderDraftItem = (idx) => {
+      if (!state.orderEditDraft) return;
+      state.orderEditDraft.items.splice(idx, 1);
+      render();
+    };
+    window.saveOrderEdit = (e) => {
+      e.preventDefault();
+      if (!state.editingOrderId || !state.orderEditDraft) return;
+      const rest = getAdminRest();
+      const ord = (rest.orders || []).find(o => o.id === state.editingOrderId);
+      if (!ord) return;
+      const d = state.orderEditDraft;
+      const items = d.items || [];
+      const sumItems = items.reduce((s, it) => s + (Number(it.price) || 0) * it.quantity, 0);
+      ord.customer_name = d.customer_name.trim() || 'Cliente';
+      ord.order_type = d.order_type;
+      ord.address = d.address.trim();
+      ord.payment_method = d.payment_method.trim();
+      ord.notes = d.notes.trim();
+      ord.status = d.status || 'pending';
+      ord.items = items;
+      ord.items_summary = items.length > 0 ? items.map(it => `${it.quantity}x ${it.name}`).join(', ') : d.manualSummary.trim();
+      ord.estimated_total = items.length > 0 && sumItems > 0 ? sumItems : Math.max(0, Number(d.manualTotal) || 0);
+      state.editingOrderId = null;
+      state.orderEditDraft = null;
+      saveData();
+      showToast('Orden actualizada correctamente');
+    };
+
     window.exportOrdersCsv = () => {
       const rest = getAdminRest();
       const list = (rest.orders || []).filter(o => !state.orderDateFilter || o.date === state.orderDateFilter);
-      const csv = [['Fecha', 'Hora', 'Modalidad', 'Cliente', 'Direccion', 'Pago', 'Detalle', 'Total'], ...list.map(o => [o.date, o.time, o.order_type, o.customer_name, o.address || '', o.payment_method || '', o.items_summary, o.estimated_total.toFixed(2)])].map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+      const stLbl = { confirmed: 'Confirmada', unconfirmed: 'No confirmada', pending: 'Pendiente' };
+      const csv = [['Fecha', 'Hora', 'Estado', 'Modalidad', 'Cliente', 'Direccion', 'Pago', 'Detalle', 'Total'], ...list.map(o => [o.date, o.time, stLbl[o.status || 'pending'] || 'Pendiente', o.order_type, o.customer_name, o.address || '', o.payment_method || '', o.items_summary, Number(o.estimated_total || 0).toFixed(2)])].map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
       const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
       const a = document.createElement('a'); a.href = url; a.download = `historial-${rest.slug}-${state.orderDateFilter || 'todos'}.csv`; a.click(); URL.revokeObjectURL(url);
       showToast('CSV descargado');
@@ -1305,6 +1496,7 @@
                 <div class="flex flex-wrap gap-2">
                   <button onclick="setStoreTab('carta')" class="px-4 py-2.5 rounded-xl text-xs font-bold text-white cursor-pointer shadow" style="background:${rest.primary_color}">🍽️ Ver la Carta y Pedir</button>
                   <button onclick="setStoreTab('reservar')" class="px-4 py-2.5 rounded-xl text-xs font-bold text-white bg-white/20 border border-white/40 cursor-pointer">📅 Reservar</button>
+                  <button onclick="openShareModal()" class="px-4 py-2.5 rounded-xl text-xs font-bold text-white bg-white/20 border border-white/40 cursor-pointer">🔗 Compartir</button>
                 </div>
               </div>
             </div>
@@ -1420,6 +1612,43 @@
         </div>
       ` : '';
 
+      const { shareUrl, shareText } = getSharePayload(rest);
+      const shareModal = state.shareModalOpen ? `
+        <div class="fixed inset-0 z-50 bg-black/55 flex items-end sm:items-center justify-center p-0 sm:p-4" onclick="closeShareModal()">
+          <div class="bg-white text-stone-900 w-full max-w-sm rounded-t-3xl sm:rounded-2xl overflow-hidden shadow-2xl" onclick="event.stopPropagation()">
+            <div class="px-5 py-3.5 border-b border-stone-200 flex items-center justify-between">
+              <div>
+                <h2 class="font-bold text-base">Compartir ${esc(rest.name)}</h2>
+                <div class="text-xs text-stone-500">Recomienda este restaurante en tus redes sociales</div>
+              </div>
+              <button onclick="closeShareModal()" class="w-8 h-8 rounded-full bg-stone-100 text-stone-700 font-bold cursor-pointer">✕</button>
+            </div>
+            <div class="p-4 space-y-3">
+              ${navigator.share ? `
+                <button onclick="triggerNativeShare()" class="w-full py-2.5 rounded-xl text-xs font-bold text-white cursor-pointer" style="background:${rest.primary_color}">
+                  📲 Compartir desde mi celular (WhatsApp, IG, etc.)
+                </button>
+              ` : ''}
+              <div class="grid grid-cols-2 gap-2">
+                <a href="https://wa.me/?text=${encodeURIComponent(`${shareText} ${shareUrl}`)}" target="_blank" rel="noopener noreferrer" class="py-2.5 px-3 rounded-xl text-xs font-bold text-center bg-emerald-50 text-emerald-800 border border-emerald-200">💬 WhatsApp</a>
+                <a href="https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(shareUrl)}&quote=${encodeURIComponent(shareText)}" target="_blank" rel="noopener noreferrer" class="py-2.5 px-3 rounded-xl text-xs font-bold text-center bg-blue-50 text-blue-800 border border-blue-200">📘 Facebook</a>
+                <a href="https://twitter.com/intent/tweet?text=${encodeURIComponent(shareText)}&url=${encodeURIComponent(shareUrl)}" target="_blank" rel="noopener noreferrer" class="py-2.5 px-3 rounded-xl text-xs font-bold text-center bg-stone-100 text-stone-900 border border-stone-300">𝕏 X / Twitter</a>
+                <a href="https://t.me/share/url?url=${encodeURIComponent(shareUrl)}&text=${encodeURIComponent(shareText)}" target="_blank" rel="noopener noreferrer" class="py-2.5 px-3 rounded-xl text-xs font-bold text-center bg-sky-50 text-sky-800 border border-sky-200">✈️ Telegram</a>
+              </div>
+              <div class="space-y-1">
+                <label class="block text-[11px] font-semibold text-stone-600">Enlace directo (para Instagram, TikTok o Messenger)</label>
+                <div class="flex gap-1.5">
+                  <input value="${esc(shareUrl)}" readonly class="flex-1 px-3 py-2 rounded-xl border border-stone-300 bg-stone-50 text-xs" />
+                  <button onclick="copyShareUrl()" class="px-3.5 py-2 rounded-xl text-xs font-bold text-white cursor-pointer shrink-0" style="background:${rest.primary_color}">
+                    ${state.shareCopied ? '✓ Copiado' : 'Copiar'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      ` : '';
+
       return `
         <div class="p-3 sm:p-5 flex-1">
           <div class="${isPhone ? 'phone-frame border border-stone-300' : 'max-w-4xl mx-auto rounded-2xl overflow-hidden border border-stone-300 shadow-lg'} bg-[#FAF8F5] text-stone-900 relative flex flex-col">
@@ -1432,13 +1661,18 @@
                   <div class="text-xs text-stone-500 flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-emerald-500 inline-block"></span> Abierto ahora</div>
                 </div>
               </div>
-              ${!isPhone ? `
-                <div class="flex items-center gap-1">
-                  ${[['inicio', 'Inicio'], ['carta', 'La Carta'], ['reservar', 'Reservar'], ['ubicacion', 'Ubicación'], ['contacto', 'Contacto']].map(([k, lbl]) => `
-                    <button onclick="setStoreTab('${k}')" class="px-3 py-1.5 rounded-full text-xs font-bold cursor-pointer ${state.storeTab === k ? 'text-white' : 'text-stone-600 hover:bg-stone-200/70'}" style="${state.storeTab === k ? `background:${rest.primary_color}` : ''}">${lbl}</button>
-                  `).join('')}
-                </div>
-              ` : ''}
+              <div class="flex items-center gap-1.5">
+                ${!isPhone ? `
+                  <div class="flex items-center gap-1">
+                    ${[['inicio', 'Inicio'], ['carta', 'La Carta'], ['reservar', 'Reservar'], ['ubicacion', 'Ubicación'], ['contacto', 'Contacto']].map(([k, lbl]) => `
+                      <button onclick="setStoreTab('${k}')" class="px-3 py-1.5 rounded-full text-xs font-bold cursor-pointer ${state.storeTab === k ? 'text-white' : 'text-stone-600 hover:bg-stone-200/70'}" style="${state.storeTab === k ? `background:${rest.primary_color}` : ''}">${lbl}</button>
+                    `).join('')}
+                  </div>
+                ` : ''}
+                <button onclick="openShareModal()" class="px-2.5 py-1.5 rounded-full text-xs font-bold border border-stone-300 bg-white text-stone-800 hover:bg-stone-100 cursor-pointer shrink-0 flex items-center gap-1" title="Compartir restaurante en redes">
+                  🔗 <span>Compartir</span>
+                </button>
+              </div>
             </div>
 
             ${state.tableQR ? `<div class="text-white text-xs font-bold text-center py-2 px-3" style="background:${rest.primary_color}">🍽️ Escaneaste el QR de la Mesa ${esc(state.tableQR)}</div>` : ''}
@@ -1471,6 +1705,7 @@
             ` : ''}
           </div>
           ${checkoutSheet}
+          ${shareModal}
         </div>
       `;
     }
@@ -1485,8 +1720,21 @@
       const filteredOrders = orders.filter(o => !state.orderDateFilter || o.date === state.orderDateFilter);
       const filteredSum = filteredOrders.reduce((s, o) => s + Number(o.estimated_total || 0), 0);
       const todayOrders = orders.filter(o => o.date === todayStr);
-      const todaySum = todayOrders.reduce((s, o) => s + Number(o.estimated_total || 0), 0);
+      const pendingToday = todayOrders.filter(o => (o.status || 'pending') === 'pending');
+      const confirmedToday = todayOrders.filter(o => o.status === 'confirmed');
+      const unconfirmedToday = todayOrders.filter(o => o.status === 'unconfirmed');
+      const confirmedTodaySum = confirmedToday.reduce((s, o) => s + Number(o.estimated_total || 0), 0);
+      const todaySum = todayOrders.filter(o => o.status !== 'unconfirmed').reduce((s, o) => s + Number(o.estimated_total || 0), 0);
+      const statusPrio = { pending: 0, confirmed: 1, unconfirmed: 2 };
+      const visibleActiveOrders = todayOrders
+        .filter(o => state.activeOrderFilter === 'all' || (o.status || 'pending') === state.activeOrderFilter)
+        .sort((a, b) => (statusPrio[a.status || 'pending'] ?? 0) - (statusPrio[b.status || 'pending'] ?? 0));
       const modeLabels = { delivery: '🛵 Delivery', pickup: '🛍️ Recojo', dine_in: '🍽️ Mesa' };
+      const statusBadgeHtml = (st) => {
+        if (st === 'confirmed') return `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-700">✅ Confirmada (Pagada)</span>`;
+        if (st === 'unconfirmed') return `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-red-500/15 text-red-600">❌ No confirmada</span>`;
+        return `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/15 text-amber-700">⏳ Pendiente de pago</span>`;
+      };
       const payments = rest.subscription_payments || [];
 
       return `
@@ -1532,10 +1780,86 @@
           </div>
 
           <div class="flex gap-2 overflow-x-auto no-scrollbar">
-            ${[['dishes', '🍽️ Platos y Precios'], ['orders', `📊 Historial (${orders.length})`], ['billing', '💳 Mi Suscripción'], ['qr', '📷 Códigos QR'], ['settings', '🖼️ Banner, Redes y WhatsApp']].map(([k, lbl]) => `
+            ${[['active_orders', `🔔 Órdenes Activas (${pendingToday.length})`], ['dishes', '🍽️ Platos y Precios'], ['orders', `📊 Historial (${orders.length})`], ['billing', '💳 Mi Suscripción'], ['qr', '📷 Códigos QR'], ['settings', '🖼️ Banner, Redes y WhatsApp']].map(([k, lbl]) => `
               <button onclick="setAdminTab('${k}')" class="px-4 py-2 rounded-full text-xs font-bold border cursor-pointer whitespace-nowrap ${state.adminTab === k ? 'text-white border-transparent' : 'bg-[var(--card)] border-[var(--border)] text-[var(--foreground)]'}" style="${state.adminTab === k ? `background:${rest.primary_color}` : ''}">${lbl}</button>
             `).join('')}
           </div>
+
+          ${state.adminTab === 'active_orders' ? `
+            <div class="space-y-3">
+              <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 space-y-3">
+                <div>
+                  <h2 class="font-bold text-base">Órdenes Activas de Hoy (${esc(todayStr)})</h2>
+                  <p class="text-xs text-[var(--muted-foreground)] mt-0.5">
+                    Visualiza los pedidos que llegan hoy, edita platos si el comprador agrega o cambia algo, y márcalos como <strong>Confirmada</strong> al recibir el pago o <strong>No confirmada</strong> si nunca concreta.
+                  </p>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div class="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30">
+                    <div class="text-[11px] font-semibold text-amber-700">Por confirmar ahora</div>
+                    <div class="text-xl font-extrabold tabular text-amber-700">${pendingToday.length}</div>
+                  </div>
+                  <div class="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30">
+                    <div class="text-[11px] font-semibold text-emerald-700">Confirmadas hoy (${confirmedToday.length})</div>
+                    <div class="text-xl font-extrabold tabular text-emerald-700">${money(confirmedTodaySum, rest.currency_symbol)}</div>
+                  </div>
+                  <div class="p-3 rounded-xl bg-red-500/10 border border-red-500/30">
+                    <div class="text-[11px] font-semibold text-red-600">No confirmadas</div>
+                    <div class="text-xl font-extrabold tabular text-red-600">${unconfirmedToday.length}</div>
+                  </div>
+                </div>
+
+                <div class="flex flex-wrap gap-1.5">
+                  ${[
+                    ['all', `Todas hoy (${todayOrders.length})`],
+                    ['pending', `⏳ Pendientes (${pendingToday.length})`],
+                    ['confirmed', `✅ Confirmadas (${confirmedToday.length})`],
+                    ['unconfirmed', `❌ No confirmadas (${unconfirmedToday.length})`],
+                  ].map(([fk, flbl]) => `
+                    <button onclick="setActiveOrderFilter('${fk}')" class="px-3 py-1.5 rounded-full text-xs font-bold border cursor-pointer ${state.activeOrderFilter === fk ? 'text-white border-transparent' : 'bg-[var(--background)] border-[var(--border)]'}" style="${state.activeOrderFilter === fk ? `background:${rest.primary_color}` : ''}">${flbl}</button>
+                  `).join('')}
+                </div>
+              </div>
+
+              ${visibleActiveOrders.length === 0 ? `
+                <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-8 text-center text-xs text-[var(--muted-foreground)]">
+                  No hay órdenes en esta vista hoy. Cuando llegue un pedido desde la carta pública aparecerá aquí.
+                </div>
+              ` : visibleActiveOrders.map(o => {
+                const st = o.status || 'pending';
+                const borderCol = st === 'confirmed' ? '#16A34A' : st === 'unconfirmed' ? '#DC2626' : '#D97706';
+                return `
+                  <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 space-y-3 ${st === 'unconfirmed' ? 'opacity-75' : ''}" style="border-left:4px solid ${borderCol}">
+                    <div class="flex flex-wrap justify-between items-start gap-3">
+                      <div class="space-y-1.5 flex-1 min-w-[220px]">
+                        <div class="flex flex-wrap items-center gap-1.5 text-xs">
+                          <span class="px-2 py-0.5 rounded-full bg-[var(--background)] border border-[var(--border)] font-bold">${modeLabels[o.order_type] || o.order_type}</span>
+                          ${statusBadgeHtml(st)}
+                          <strong class="text-sm">${esc(o.customer_name)}</strong>
+                          ${o.payment_method ? `<span class="text-[var(--muted-foreground)]">· ${esc(o.payment_method)}</span>` : ''}
+                        </div>
+                        <div class="p-2.5 rounded-xl bg-[var(--background)] border border-[var(--border)] text-xs font-medium">${esc(o.items_summary)}</div>
+                        ${o.address ? `<div class="text-xs text-[var(--muted-foreground)]">📍 ${esc(o.address)}</div>` : ''}
+                        ${o.notes ? `<div class="text-xs italic text-[var(--muted-foreground)]">📝 Nota: ${esc(o.notes)}</div>` : ''}
+                      </div>
+                      <div class="text-right">
+                        <div class="font-extrabold text-lg tabular" style="color:${rest.primary_color}">${money(o.estimated_total, rest.currency_symbol)}</div>
+                        <div class="text-xs text-[var(--muted-foreground)] tabular">${esc(o.time)}</div>
+                      </div>
+                    </div>
+
+                    <div class="flex flex-wrap gap-2 pt-2.5 border-t border-dashed border-[var(--border)]">
+                      <button onclick="openEditOrder('${o.id}')" class="px-3 py-1.5 rounded-xl text-xs font-bold border border-[var(--border)] bg-[var(--background)] cursor-pointer">✏️ Editar pedido</button>
+                      ${st !== 'confirmed' ? `<button onclick="setOrderStatus('${o.id}', 'confirmed')" class="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-emerald-600 text-white cursor-pointer">✅ Confirmada (Pagada)</button>` : ''}
+                      ${st !== 'unconfirmed' ? `<button onclick="setOrderStatus('${o.id}', 'unconfirmed')" class="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-red-500/10 text-red-600 border border-red-500/30 cursor-pointer">❌ No confirmada</button>` : ''}
+                      ${st !== 'pending' ? `<button onclick="setOrderStatus('${o.id}', 'pending')" class="px-3 py-1.5 rounded-xl text-xs font-semibold text-[var(--muted-foreground)] hover:underline cursor-pointer">Volver a pendiente</button>` : ''}
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          ` : ''}
 
           ${state.adminTab === 'dishes' ? `
             <div class="space-y-2.5">
@@ -1576,7 +1900,7 @@
               ${filteredOrders.map(o => `
                 <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 flex flex-wrap justify-between items-start gap-3">
                   <div class="space-y-1">
-                    <div class="flex flex-wrap items-center gap-2 text-xs"><span class="px-2 py-0.5 rounded-full bg-[var(--background)] border border-[var(--border)] font-bold">${modeLabels[o.order_type] || o.order_type}</span><strong class="text-sm">${esc(o.customer_name)}</strong></div>
+                    <div class="flex flex-wrap items-center gap-2 text-xs"><span class="px-2 py-0.5 rounded-full bg-[var(--background)] border border-[var(--border)] font-bold">${modeLabels[o.order_type] || o.order_type}</span>${statusBadgeHtml(o.status || 'pending')}<strong class="text-sm">${esc(o.customer_name)}</strong></div>
                     <div class="text-xs">${esc(o.items_summary)}</div>
                     ${o.address ? `<div class="text-xs text-[var(--muted-foreground)]">📍 ${esc(o.address)}</div>` : ''}
                   </div>
@@ -1764,6 +2088,104 @@
               </form>
             </div>
           ` : ''}
+
+          ${state.editingOrderId && state.orderEditDraft ? (() => {
+            const d = state.orderEditDraft;
+            const liveTotal = (d.items || []).length > 0
+              ? d.items.reduce((s, it) => s + (Number(it.price) || 0) * it.quantity, 0)
+              : Number(d.manualTotal || 0);
+            return `
+              <div class="fixed inset-0 z-50 bg-black/55 flex items-end sm:items-center justify-center p-0 sm:p-4" onclick="closeEditOrder()">
+                <form onsubmit="saveOrderEdit(event)" class="bg-[var(--card)] text-[var(--foreground)] w-full max-w-lg max-h-[90vh] rounded-t-3xl sm:rounded-2xl flex flex-col overflow-hidden shadow-2xl border border-[var(--border)]" onclick="event.stopPropagation()">
+                  <div class="px-5 py-3.5 border-b border-[var(--border)] flex items-center justify-between">
+                    <div>
+                      <h3 class="font-bold text-base">Editar Orden Activa</h3>
+                      <div class="text-[11px] text-[var(--muted-foreground)]">Agrega, cambia o quita platos y actualiza el total al instante.</div>
+                    </div>
+                    <button type="button" onclick="closeEditOrder()" class="w-8 h-8 rounded-full bg-[var(--background)] font-bold cursor-pointer">✕</button>
+                  </div>
+                  <div class="p-4 overflow-y-auto space-y-3 text-xs">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label class="block font-semibold text-[var(--muted-foreground)] mb-1">Cliente / Mesa</label>
+                        <input value="${esc(d.customer_name)}" oninput="updateOrderDraftField('customer_name', this.value)" class="w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)]" required />
+                      </div>
+                      <div>
+                        <label class="block font-semibold text-[var(--muted-foreground)] mb-1">Modalidad</label>
+                        <select onchange="updateOrderDraftField('order_type', this.value); render()" class="w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)]">
+                          <option value="delivery" ${d.order_type === 'delivery' ? 'selected' : ''}>🛵 Delivery</option>
+                          <option value="pickup" ${d.order_type === 'pickup' ? 'selected' : ''}>🛍️ Recojo en local</option>
+                          <option value="dine_in" ${d.order_type === 'dine_in' ? 'selected' : ''}>🍽️ En mesa</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label class="block font-semibold text-[var(--muted-foreground)] mb-1">Método de pago</label>
+                        <input value="${esc(d.payment_method)}" oninput="updateOrderDraftField('payment_method', this.value)" class="w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)]" />
+                      </div>
+                      <div>
+                        <label class="block font-semibold text-[var(--muted-foreground)] mb-1">Estado</label>
+                        <select onchange="updateOrderDraftField('status', this.value)" class="w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)]">
+                          <option value="pending" ${d.status === 'pending' ? 'selected' : ''}>⏳ Pendiente</option>
+                          <option value="confirmed" ${d.status === 'confirmed' ? 'selected' : ''}>✅ Confirmada (Pagada)</option>
+                          <option value="unconfirmed" ${d.status === 'unconfirmed' ? 'selected' : ''}>❌ No confirmada</option>
+                        </select>
+                      </div>
+                    </div>
+                    ${d.order_type === 'delivery' ? `
+                      <div>
+                        <label class="block font-semibold text-[var(--muted-foreground)] mb-1">Dirección de entrega</label>
+                        <input value="${esc(d.address)}" oninput="updateOrderDraftField('address', this.value)" class="w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)]" />
+                      </div>
+                    ` : ''}
+
+                    <div class="p-3 rounded-xl bg-[var(--background)] border border-[var(--border)] space-y-2.5">
+                      <div class="font-bold">Platos del pedido</div>
+                      <div class="flex flex-wrap gap-1.5">
+                        <select onchange="setOrderAddDishId(this.value)" class="flex-1 min-w-[160px] px-2.5 py-2 rounded-xl border border-[var(--border)] bg-[var(--card)]">
+                          ${rest.dishes.map(dish => `<option value="${dish.id}" ${state.orderAddDishId === dish.id ? 'selected' : ''}>${esc(dish.name)} (${money(dish.price, rest.currency_symbol)})</option>`).join('')}
+                        </select>
+                        <button type="button" onclick="addDishToOrderDraft()" class="px-3 py-2 rounded-xl font-bold text-white cursor-pointer" style="background:${rest.primary_color}">+ Agregar plato</button>
+                      </div>
+                      ${(d.items || []).length === 0 ? `
+                        <div class="text-[var(--muted-foreground)]">Sin platos listados. Agrega arriba desde tu carta.</div>
+                      ` : `
+                        <div class="space-y-1.5">
+                          ${d.items.map((it, idx) => `
+                            <div class="flex items-center justify-between gap-2 p-2 rounded-xl bg-[var(--card)] border border-[var(--border)]">
+                              <div class="min-w-0 flex-1">
+                                <div class="font-bold truncate">${esc(it.name)}</div>
+                                <div class="text-[11px] text-[var(--muted-foreground)] tabular">${money(it.price, rest.currency_symbol)} c/u · ${money(it.price * it.quantity, rest.currency_symbol)}</div>
+                              </div>
+                              <div class="flex items-center gap-1">
+                                <button type="button" onclick="changeOrderDraftQty(${idx}, -1)" class="w-6 h-6 rounded-full border border-[var(--border)] bg-[var(--background)] font-bold cursor-pointer">−</button>
+                                <span class="w-5 text-center font-bold tabular">${it.quantity}</span>
+                                <button type="button" onclick="changeOrderDraftQty(${idx}, 1)" class="w-6 h-6 rounded-full text-white font-bold cursor-pointer" style="background:${rest.primary_color}">+</button>
+                                <button type="button" onclick="removeOrderDraftItem(${idx})" class="ml-1 px-2 py-1 rounded-lg bg-red-500/10 text-red-600 font-bold cursor-pointer">✕</button>
+                              </div>
+                            </div>
+                          `).join('')}
+                        </div>
+                      `}
+                    </div>
+
+                    <div>
+                      <label class="block font-semibold text-[var(--muted-foreground)] mb-1">Notas del pedido</label>
+                      <input value="${esc(d.notes)}" oninput="updateOrderDraftField('notes', this.value)" placeholder="Ej. sin cebolla, pagó por Yape..." class="w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)]" />
+                    </div>
+                  </div>
+                  <div class="p-4 border-t border-[var(--border)] bg-[var(--background)] space-y-2">
+                    <div class="flex justify-between items-center text-sm font-bold">
+                      <span>Nuevo total estimado</span>
+                      <span class="text-lg tabular" style="color:${rest.primary_color}">${money(liveTotal, rest.currency_symbol)}</span>
+                    </div>
+                    <button type="submit" class="w-full py-2.5 rounded-xl font-bold text-xs text-white cursor-pointer" style="background:${rest.primary_color}">Guardar cambios en la orden</button>
+                  </div>
+                </form>
+              </div>
+            `;
+          })() : ''}
         </div>
       `;
     }
@@ -2259,6 +2681,70 @@
         const sampleDishes = (demoRest.dishes || []).slice(0, 2);
         return `
           <div class="max-w-5xl mx-auto w-full p-4 sm:p-6 space-y-10 pb-16">
+            <!-- 0. TOP PROMO SHOWCASE: LARGE BANNER + IMPACT PROMO VIDEO -->
+            <section class="space-y-4">
+              <!-- Large Top Banner Slot -->
+              <div class="relative w-full min-h-[210px] rounded-3xl overflow-hidden shadow-xl text-white" style="background: linear-gradient(125deg, #0b3d3d 0%, #0f5c5c 52%, #9a3412 100%);">
+                ${PROMO_MEDIA_CONFIG.bannerImageUrl ? `
+                  <img src="${esc(PROMO_MEDIA_CONFIG.bannerImageUrl)}" alt="${esc(PROMO_MEDIA_CONFIG.bannerAlt)}" class="w-full max-h-[360px] object-cover block" />
+                ` : `
+                  <div class="p-6 sm:p-9 max-w-3xl space-y-3">
+                    <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-extrabold tracking-wide bg-white/15 border border-white/25 text-amber-200">
+                      🖼️ ESPACIO RESERVADO PARA BANNER GRANDE (1400 × 420 px)
+                    </span>
+                    <h2 class="text-2xl sm:text-3xl font-extrabold leading-tight">
+                      Haz que tu restaurante venda más cada día — sin pagar 30% de comisión
+                    </h2>
+                    <p class="text-xs sm:text-sm text-white/85 leading-relaxed max-w-xl">
+                      Sube aquí tu banner publicitario principal de alto impacto con tu campaña destacada u oferta de lanzamiento.
+                    </p>
+                    <div class="flex flex-wrap gap-2.5 pt-1">
+                      <button onclick="openSignupWizard()" class="px-5 py-2.5 rounded-xl font-extrabold text-xs sm:text-sm bg-white text-teal-900 shadow cursor-pointer">
+                        Suscribir mi restaurante ahora →
+                      </button>
+                      <a href="#planes-demo" class="px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm bg-white/15 border border-white/30 text-white">
+                        Ver planes desde S/ ${p1.toFixed(0)}/mes
+                      </a>
+                    </div>
+                  </div>
+                `}
+              </div>
+
+              <!-- Impact Promo Video Slot (16:9) -->
+              <div class="bg-[#141210] text-white rounded-3xl p-4 sm:p-5 space-y-3.5 shadow-2xl border border-white/10">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div class="text-[11px] font-extrabold tracking-wider text-amber-300">🎬 VIDEO PROMOCIONAL DE IMPACTO</div>
+                    <h3 class="font-bold text-sm sm:text-base mt-0.5">Descubre en 60 segundos cómo CartaQR transforma tu salón y delivery</h3>
+                  </div>
+                  <span class="px-3 py-1 rounded-full text-[11px] font-bold bg-white/10 text-stone-200">16:9 · MP4 / YouTube / Vimeo</span>
+                </div>
+                <div class="relative w-full aspect-video max-h-[450px] rounded-2xl overflow-hidden bg-black flex items-center justify-center">
+                  ${PROMO_MEDIA_CONFIG.videoUrl ? (
+                    PROMO_MEDIA_CONFIG.videoUrl.includes('youtube.com') || PROMO_MEDIA_CONFIG.videoUrl.includes('youtu.be') || PROMO_MEDIA_CONFIG.videoUrl.includes('vimeo.com') ? `
+                      <iframe src="${esc(PROMO_MEDIA_CONFIG.videoUrl)}" title="Video promocional CartaQR Perú" class="w-full h-full border-0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
+                    ` : `
+                      <video src="${esc(PROMO_MEDIA_CONFIG.videoUrl)}" poster="${esc(PROMO_MEDIA_CONFIG.videoPosterUrl)}" controls playsinline class="w-full h-full object-cover"></video>
+                    `
+                  ) : `
+                    <img src="${esc(PROMO_MEDIA_CONFIG.videoPosterUrl)}" alt="Portada de video promocional" class="absolute inset-0 w-full h-full object-cover opacity-55" />
+                    <div class="absolute inset-0" style="background: radial-gradient(circle at center, rgba(15,92,92,0.28), rgba(10,10,10,0.82));"></div>
+                    <button type="button" onclick="togglePromoVideoNotice()" aria-label="Reproducir video promocional" class="relative z-10 w-20 h-20 rounded-full border-4 border-white/85 bg-teal-800/90 hover:scale-105 transition flex items-center justify-center shadow-2xl cursor-pointer">
+                      <span class="text-white text-3xl ml-1">▶</span>
+                    </button>
+                    <div class="absolute left-3 right-3 bottom-3 z-10 p-3 rounded-xl bg-black/75 backdrop-blur text-left">
+                      <div class="font-bold text-xs sm:text-sm">Espacio listo para subir tu video promocional de impacto</div>
+                      <div class="text-[11px] text-stone-300 mt-0.5">
+                        ${state.promoVideoNotice
+                          ? 'Cuando tengas tu video listo, solo agrega tu archivo .mp4 o enlace de YouTube/Vimeo en PROMO_MEDIA_CONFIG.videoUrl y se reproducirá aquí automáticamente.'
+                          : 'Toca ▶ para ver cómo conectar tu video MP4, YouTube o Vimeo'}
+                      </div>
+                    </div>
+                  `}
+                </div>
+              </div>
+            </section>
+
             <!-- 1. COMMERCIAL HERO + LIVE MOBILE EXAMPLE -->
             <section class="grid grid-cols-1 md:grid-cols-12 gap-7 items-center pt-2">
               <div class="md:col-span-7 space-y-4">
@@ -2379,7 +2865,7 @@
             </section>
 
             <!-- 4. LIVE PLANS & OFFERS -->
-            <section class="pt-6 border-t border-[var(--border)] space-y-5">
+            <section id="planes-demo" class="pt-6 border-t border-[var(--border)] space-y-5">
               <div class="text-center max-w-xl mx-auto space-y-1">
                 <h2 class="text-xl sm:text-2xl font-extrabold">Planes simples, sin comisiones por venta</h2>
                 <p class="text-xs sm:text-sm text-[var(--muted-foreground)]">Platos ilimitados, pedidos por WhatsApp, QR por mesa, reservas, historial de ventas y soporte.</p>
