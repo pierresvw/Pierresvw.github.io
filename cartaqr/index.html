@@ -45,12 +45,12 @@
     const STORE_KEY = 'cartaqr_interactive_demo_v6';
     const PROFILE_KEY = 'cartaqr_demo_customer_v1';
 
-    // Configura aquí tu banner promocional grande y tu video de impacto cuando los subas
+    // Banner promocional grande y video de impacto de CartaQR Perú
     const PROMO_MEDIA_CONFIG = {
-      bannerImageUrl: '', // Ej. './images/banner-promo.jpg' (recomendado 1400x420 px)
-      bannerAlt: 'CartaQR Perú — Banner Promocional',
-      videoUrl: '', // Ej. './videos/promo-cartaqr.mp4' o URL embed de YouTube/Vimeo
-      videoPosterUrl: './images/cover-puerto-limeno.jpg',
+      bannerImageUrl: './images/banner-promo.jpg',
+      bannerAlt: 'CartaQR Perú — Gastronomía peruana y carta digital sin comisiones',
+      videoUrl: './videos/promo-cartaqr.mp4',
+      videoPosterUrl: './images/video-poster.jpg',
     };
 
     function makeFoodArt(bg1, bg2, accent, emoji, label) {
@@ -2684,47 +2684,47 @@
             <!-- 0. TOP PROMO SHOWCASE: LARGE BANNER + IMPACT PROMO VIDEO -->
             <section class="space-y-4">
               <!-- Large Top Banner Slot -->
-              <div class="relative w-full min-h-[210px] rounded-3xl overflow-hidden shadow-xl text-white" style="background: linear-gradient(125deg, #0b3d3d 0%, #0f5c5c 52%, #9a3412 100%);">
+              <div class="relative w-full min-h-[260px] rounded-3xl overflow-hidden shadow-xl text-white flex items-center" style="background: linear-gradient(125deg, #0b2426 0%, #0f4c4c 52%, #1c1917 100%);">
                 ${PROMO_MEDIA_CONFIG.bannerImageUrl ? `
-                  <img src="${esc(PROMO_MEDIA_CONFIG.bannerImageUrl)}" alt="${esc(PROMO_MEDIA_CONFIG.bannerAlt)}" class="w-full max-h-[360px] object-cover block" />
-                ` : `
-                  <div class="p-6 sm:p-9 max-w-3xl space-y-3">
-                    <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-extrabold tracking-wide bg-white/15 border border-white/25 text-amber-200">
-                      🖼️ ESPACIO RESERVADO PARA BANNER GRANDE (1400 × 420 px)
-                    </span>
-                    <h2 class="text-2xl sm:text-3xl font-extrabold leading-tight">
-                      Haz que tu restaurante venda más cada día — sin pagar 30% de comisión
-                    </h2>
-                    <p class="text-xs sm:text-sm text-white/85 leading-relaxed max-w-xl">
-                      Sube aquí tu banner publicitario principal de alto impacto con tu campaña destacada u oferta de lanzamiento.
-                    </p>
-                    <div class="flex flex-wrap gap-2.5 pt-1">
-                      <button onclick="openSignupWizard()" class="px-5 py-2.5 rounded-xl font-extrabold text-xs sm:text-sm bg-white text-teal-900 shadow cursor-pointer">
-                        Suscribir mi restaurante ahora →
-                      </button>
-                      <a href="#planes-demo" class="px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm bg-white/15 border border-white/30 text-white">
-                        Ver planes desde S/ ${p1.toFixed(0)}/mes
-                      </a>
-                    </div>
+                  <img src="${esc(PROMO_MEDIA_CONFIG.bannerImageUrl)}" alt="${esc(PROMO_MEDIA_CONFIG.bannerAlt)}" class="absolute inset-0 w-full h-full object-cover object-right" />
+                  <div class="absolute inset-0" style="background: linear-gradient(90deg, rgba(9,25,28,0.92) 0%, rgba(9,25,28,0.78) 48%, rgba(9,25,28,0.18) 80%, rgba(9,25,28,0.08) 100%);"></div>
+                ` : ''}
+                <div class="relative z-10 p-6 sm:p-9 max-w-xl space-y-3">
+                  <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-extrabold tracking-wide bg-white/15 border border-white/25 text-amber-200">
+                    ✨ LANZAMIENTO CARTAQR PERÚ · 0% COMISIONES POR VENTA
+                  </span>
+                  <h2 class="text-2xl sm:text-3xl font-extrabold leading-tight">
+                    Haz que tu restaurante venda más cada día — sin pagar 30% de comisión
+                  </h2>
+                  <p class="text-xs sm:text-sm text-white/85 leading-relaxed max-w-lg">
+                    Tu carta digital QR, pedidos ordenados por WhatsApp, órdenes activas y cobro directo con Yape o Plin en minutos.
+                  </p>
+                  <div class="flex flex-wrap gap-2.5 pt-1">
+                    <button onclick="openSignupWizard()" class="px-5 py-2.5 rounded-xl font-extrabold text-xs sm:text-sm bg-white text-teal-900 shadow cursor-pointer">
+                      Suscribir mi restaurante ahora →
+                    </button>
+                    <a href="#planes-demo" class="px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm bg-white/15 border border-white/30 text-white">
+                      Ver planes desde S/ ${p1.toFixed(0)}/mes
+                    </a>
                   </div>
-                `}
+                </div>
               </div>
 
               <!-- Impact Promo Video Slot (16:9) -->
               <div class="bg-[#141210] text-white rounded-3xl p-4 sm:p-5 space-y-3.5 shadow-2xl border border-white/10">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <div class="text-[11px] font-extrabold tracking-wider text-amber-300">🎬 VIDEO PROMOCIONAL DE IMPACTO</div>
-                    <h3 class="font-bold text-sm sm:text-base mt-0.5">Descubre en 60 segundos cómo CartaQR transforma tu salón y delivery</h3>
+                    <div class="text-[11px] font-extrabold tracking-wider text-amber-300">🎬 VIDEO PROMOCIONAL · 45 SEGUNDOS</div>
+                    <h3 class="font-bold text-sm sm:text-base mt-0.5">Mira cómo un cliente descubre tu carta, pide, comparte y hace crecer tus ventas</h3>
                   </div>
-                  <span class="px-3 py-1 rounded-full text-[11px] font-bold bg-white/10 text-stone-200">16:9 · MP4 / YouTube / Vimeo</span>
+                  <span class="px-3 py-1 rounded-full text-[11px] font-bold bg-white/10 text-stone-200">HD · Con música</span>
                 </div>
-                <div class="relative w-full aspect-video max-h-[450px] rounded-2xl overflow-hidden bg-black flex items-center justify-center">
+                <div class="relative w-full aspect-video max-h-[480px] rounded-2xl overflow-hidden bg-black flex items-center justify-center">
                   ${PROMO_MEDIA_CONFIG.videoUrl ? (
                     PROMO_MEDIA_CONFIG.videoUrl.includes('youtube.com') || PROMO_MEDIA_CONFIG.videoUrl.includes('youtu.be') || PROMO_MEDIA_CONFIG.videoUrl.includes('vimeo.com') ? `
                       <iframe src="${esc(PROMO_MEDIA_CONFIG.videoUrl)}" title="Video promocional CartaQR Perú" class="w-full h-full border-0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
                     ` : `
-                      <video src="${esc(PROMO_MEDIA_CONFIG.videoUrl)}" poster="${esc(PROMO_MEDIA_CONFIG.videoPosterUrl)}" controls playsinline class="w-full h-full object-cover"></video>
+                      <video src="${esc(PROMO_MEDIA_CONFIG.videoUrl)}" poster="${esc(PROMO_MEDIA_CONFIG.videoPosterUrl)}" controls playsinline preload="metadata" class="w-full h-full object-cover"></video>
                     `
                   ) : `
                     <img src="${esc(PROMO_MEDIA_CONFIG.videoPosterUrl)}" alt="Portada de video promocional" class="absolute inset-0 w-full h-full object-cover opacity-55" />
